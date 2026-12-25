@@ -1,0 +1,81 @@
+# Checks every change. A tag like v1.2.3 also publishes a release with the setup file, built here
+# from exactly that code. Started by hand it does everything except publishing.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The same compiler everywhere, so new lints don't stop a release
+  RUST: 1.98.1
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      # Other people's actions are pinned to a commit: a tag could be moved
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: |
+          rustup toolchain install $env:RUST --profile minimal --component clippy,rustfmt
+          rustup default $env:RUST
+      - name: The tag, the version and the changelog agree
+        if: github.ref_type == 'tag'
+        run: ./scripts/notes.ps1 $env:GITHUB_REF_NAME
+      - name: Check and build
+        run: ./scripts/release.ps1
+      - name: Under its download name
+        run: Copy-Item 'target/release/FlintScreen Setup.exe' FlintScreen-Setup.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: setup
+          path: FlintScreen-Setup.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  # Only this part may write, and it runs none of the code that was built
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: setup
+      # Lets anyone check where the file came from: gh attestation verify
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: FlintScreen-Setup.exe
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          ./scripts/notes.ps1 $tag | Set-Content notes.md
+          if ($LASTEXITCODE) { exit 1 }
+          gh release create $tag FlintScreen-Setup.exe --verify-tag --title "FlintScreen $($tag.TrimStart('v'))" --notes-file notes.md
+          exit $LASTEXITCODE
