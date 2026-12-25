@@ -7,6 +7,7 @@ use crate::clip;
 use crate::editor::{Cursor, Editor, Mods};
 use crate::geom::*;
 use crate::image::Image;
+use crate::lang::*;
 use crate::model::*;
 use crate::paint;
 use crate::recent::{Shot, Store, Work};
@@ -47,6 +48,8 @@ const M_HOTKEY: usize = 2;
 const M_STARTUP: usize = 3;
 const M_EXIT: usize = 4;
 const M_RECENT: usize = 5;
+/// The language of Windows; after it those of `LANGS`.
+const M_LANG: usize = 10;
 
 enum Stage {
     Idle,
@@ -56,6 +59,7 @@ enum Stage {
 
 struct App {
     gfx: Rc<Gfx>,
+    tx: &'static Texts,
     main: HWND,
     overlay: HWND,
     chip: HWND,
@@ -183,7 +187,7 @@ impl App {
         self.mark("prepared");
         let Some(frame) = self.grabber.finish(pending) else {
             self.close_overlay();
-            return self.notify("The screen could not be captured.");
+            return self.notify(self.tx.no_capture);
         };
         self.mark("captured");
         let mouse = pointer();
@@ -292,7 +296,7 @@ impl App {
         let (screen, k) = capture::monitor_at(area.center());
         // On a narrow screen everything shrinks rather than losing the end of the toolbar
         let k = k.min(screen.w / 940.0);
-        let mut e = Editor::new(&self.gfx, s.frame, doc, screen, k);
+        let mut e = Editor::new(&self.gfx, self.tx, s.frame, doc, screen, k);
         e.styles = self.settings.styles.clone();
         let mut out = output(&e);
         let copied = self.copy(out.as_mut(), true);
@@ -362,8 +366,8 @@ impl App {
         store.flush();
         let at = pointer();
         let (screen, k) = capture::work_area_at(at);
-        let key = self.active.unwrap_or(self.settings.hotkey).name();
-        let mut s = Shelf::new(&self.gfx, store.list(), screen, k, at, key);
+        let key = self.active.unwrap_or(self.settings.hotkey).name(self.tx);
+        let mut s = Shelf::new(&self.gfx, self.tx, store.list(self.tx), screen, k, at, key);
         s.deleted = store.deleted();
         let a = s.area;
         self.hide_chip();
@@ -447,7 +451,7 @@ impl App {
             (Act::Undo, _) => {
                 if let Some(n) = store.restore() {
                     store.flush();
-                    s.refill(store.list(), &n);
+                    s.refill(store.list(self.tx), &n);
                     s.deleted = store.deleted();
                 }
             }
@@ -464,7 +468,7 @@ impl App {
                     unsafe { SetTimer(Some(self.shelf_window), TIMER, 350, None) };
                 } else {
                     self.close_shelf();
-                    self.notify("That screenshot could not be copied.");
+                    self.notify(self.tx.no_copy);
                 }
             }
             (Act::Edit, Some(n)) => self.edit_recent(&n),
@@ -477,7 +481,7 @@ impl App {
         let work = (self.store.as_ref()).and_then(|s| s.work(&self.gfx.wic, name));
         self.close_shelf();
         let Some(w) = work else {
-            return self.notify("That screenshot could not be opened.");
+            return self.notify(self.tx.no_open);
         };
         let (screen, k) = capture::monitor_at(pointer());
         let (iw, ih) = (w.source.w as f32, w.source.h as f32);
@@ -490,7 +494,7 @@ impl App {
         self.prepare_overlay(pending.all.union(area));
         let Some(frame) = self.grabber.finish(pending) else {
             self.close_overlay();
-            return self.notify("The screen could not be captured.");
+            return self.notify(self.tx.no_capture);
         };
         // Annotations keep the scale they were drawn at
         let k = if w.k > 0.0 {
@@ -499,13 +503,13 @@ impl App {
             k.min(screen.w / 940.0)
         };
         let frame = Rc::new(frame.with(&w.source, at));
-        let mut e = Editor::new(&self.gfx, frame, w.doc.moved(at), screen, k);
+        let mut e = Editor::new(&self.gfx, self.tx, frame, w.doc.moved(at), screen, k);
         e.styles = self.settings.styles.clone();
         e.limit = Some(area);
         e.name = name.to_string();
         // The editor says the picture is on the clipboard, so it has to be
         if !self.copy(output(&e).as_mut(), true) {
-            e.say("Another program is using the clipboard. Press Ctrl+C to try again.");
+            e.say(self.tx.clipboard_busy);
         }
         self.edited = false;
         self.cursor = Cursor::Cross;
@@ -533,11 +537,11 @@ impl App {
         }
         if asks.save {
             let done = paint::flatten(&e.gfx, &e.frame, &e.doc, e.k)
-                .ok_or("out of memory".to_string())
+                .ok_or(E_OUTOFMEMORY.into())
                 .and_then(|cv| clip::save(&cv));
             match done {
-                Ok(f) => e.say(&format!("Saved to {}", f.display())),
-                Err(why) => e.say(&format!("Not saved: {why}")),
+                Ok(f) => e.say(&(self.tx.saved)(&f.display().to_string())),
+                Err(why) => e.say(&(self.tx.not_saved)(&why.message())),
             }
         }
         let due = asks.copy_now || self.copy_at.is_some_and(|t| t <= now);
@@ -552,7 +556,7 @@ impl App {
             if !self.copy(output(e).as_mut(), asks.copy_now)
                 && let Stage::Edit(e) = &mut self.stage
             {
-                e.say("Another program is using the clipboard. Press Ctrl+C to try again.");
+                e.say(self.tx.clipboard_busy);
             }
         }
         self.set_cursor();
@@ -612,11 +616,12 @@ impl App {
             small = cv.image().shrink(96.0 * k, 54.0 * k);
         }
         let (tw, th) = (small.w as f32, small.h as f32);
-        let title = if copied { "Copied" } else { "Not copied" };
+        let tx = self.tx;
+        let title = if copied { tx.copied } else { tx.not_copied };
         let size = format!("{} × {}", c.w, c.h);
         let g = &self.gfx;
         let text = (g.measure(title, 15.0 * k, true).x).max(g.measure(&size, 15.0 * k, false).x);
-        let button = g.measure("Edit", 15.0 * k, true).x + 28.0 * k;
+        let button = g.measure(tx.edit, 15.0 * k, true).x + 28.0 * k;
         let w = (8.0 * k + tw + 10.0 * k + text + 14.0 * k + button + 8.0 * k).ceil();
         let h = (th + 16.0 * k).max(56.0 * k).ceil();
         let x = (near.x + 14.0 * k)
@@ -644,7 +649,7 @@ impl App {
                 40.0 * k,
             );
             cv.round(b, 8.0 * k, INK, 1.0);
-            cv.label("Edit", b.center(), 15.0 * k, true, Align::Center, 0xffffff);
+            cv.label(tx.edit, b.center(), 15.0 * k, true, Align::Center, 0xffffff);
         });
         let thumb = r(area.x + 8.0 * k, area.center().y - th / 2.0, tw, th);
         let thumb = r(thumb.x.round(), thumb.y.round(), tw, th);
@@ -709,14 +714,12 @@ impl App {
             }
         }
         unsafe { SetTimer(Some(self.main), RETRY, 3000, None) };
-        let now = match self.active {
-            Some(h) => format!("Using {} for now.", h.name()),
-            None => "Use the tray icon for now.".into(),
-        };
-        self.notify(&format!(
-            "{} belongs to another program. {now} FlintScreen takes it over as soon as it is free.",
-            want.name()
-        ));
+        let tx = self.tx;
+        let want = want.name(tx);
+        self.notify(&match self.active {
+            Some(h) => (tx.using_other)(&want, &h.name(tx)),
+            None => (tx.using_none)(&want),
+        });
     }
 
     /// Switch to the chosen hotkey once the other program lets go of it.
@@ -752,13 +755,8 @@ impl App {
         d.uCallbackMessage = TRAY;
         d.hIcon = self.tray;
         let tip = match self.active {
-            Some(h) if self.store.is_some() => {
-                format!(
-                    "FlintScreen: {0} to capture, {0} twice for recent ones",
-                    h.name()
-                )
-            }
-            Some(h) => format!("FlintScreen: {} to capture", h.name()),
+            Some(h) if self.store.is_some() => (self.tx.tray_with_recent)(&h.name(self.tx)),
+            Some(h) => (self.tx.tray)(&h.name(self.tx)),
             None => setup::NAME.into(),
         };
         fill(&mut d.szTip, &tip);
@@ -776,14 +774,27 @@ impl App {
         let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &d) };
     }
 
+    /// None follows Windows.
+    fn set_language(&mut self, lang: Option<Lang>) {
+        self.settings.lang = lang;
+        self.settings.save();
+        self.tx = self.settings.texts();
+        // The chip on the screen and its editor are still in the old one
+        self.hide_chip();
+        if let Some(e) = &mut self.last {
+            e.tx = self.tx;
+        }
+        self.add_tray();
+    }
+
     // ---------- choosing a hotkey ----------
 
     fn open_setup(&mut self) {
         // Free it, so pressing the current one arrives here instead of capturing
         let _ = unsafe { UnregisterHotKey(Some(self.main), HOTKEY) };
         self.setup_note = match self.active {
-            Some(h) => format!("Now: {}. Esc keeps it.", h.name()),
-            None => "Esc cancels.".into(),
+            Some(h) => (self.tx.esc_keeps)(&h.name(self.tx)),
+            None => self.tx.esc_cancels.into(),
         };
         let (screen, k) = capture::monitor_at(pointer());
         let (w, h) = ((380.0 * k).round(), (110.0 * k).round());
@@ -809,8 +820,14 @@ impl App {
             cv.fill(area, 0xffffff, 1.0);
             let c = area.center();
             let at = |dy: f32| c + p(0.0, dy * k);
-            let title = "Press the new capture shortcut";
-            cv.label(title, at(-14.0), 18.0 * k, true, Align::Center, INK);
+            cv.label(
+                self.tx.press_shortcut,
+                at(-14.0),
+                18.0 * k,
+                true,
+                Align::Center,
+                INK,
+            );
             cv.label(
                 &self.setup_note,
                 at(18.0),
@@ -834,7 +851,7 @@ impl App {
             return;
         }
         if !h.allowed() {
-            self.setup_note = "Add Ctrl, Alt or Win to that key.".into();
+            self.setup_note = self.tx.add_modifier.into();
             return self.paint_setup();
         }
         let before = self.active;
@@ -844,7 +861,7 @@ impl App {
             self.close_setup();
         } else {
             self.active = before;
-            self.setup_note = format!("{} belongs to another program. Try another.", h.name());
+            self.setup_note = (self.tx.shortcut_taken)(&h.name(self.tx));
             self.paint_setup();
         }
     }
@@ -901,29 +918,42 @@ fn tray_icon() -> Option<HICON> {
 
 /// Runs its own message loop, so the app must not be borrowed meanwhile.
 fn tray_menu(main: HWND) {
-    let name = with(|a| a.active.map(|h| h.name())).flatten();
-    let capture = name.map_or("Capture".into(), |n| format!("Capture\t{n}"));
-    let recent = with(|a| a.store.is_some()) == Some(true);
+    let state = with(|a| (a.tx, a.active, a.store.is_some(), a.settings.lang));
+    let Some((tx, hotkey, recent, lang)) = state else {
+        return;
+    };
+    let capture = match hotkey {
+        Some(h) => format!("{}\t{}", tx.capture, h.name(tx)),
+        None => tx.capture.into(),
+    };
     let picked = unsafe {
         let Ok(m) = CreatePopupMenu() else { return };
-        let add = |flags, id, s: &str| {
+        let add_to = |m, flags, id, s: &str| {
             let s = wide(s);
             let _ = AppendMenuW(m, flags, id, PCWSTR(s.as_ptr()));
         };
+        let add = |flags, id, s: &str| add_to(m, flags, id, s);
+        let ticked = |on| if on { MF_CHECKED } else { MF_UNCHECKED };
         add(MF_STRING, M_CAPTURE, &capture);
         if recent {
-            add(MF_STRING, M_RECENT, "Recent screenshots");
+            add(MF_STRING, M_RECENT, tx.recent);
         }
         add(MF_SEPARATOR, 0, "");
-        add(MF_STRING, M_HOTKEY, "Change shortcut…");
-        let tick = if setup::starts_with_windows(setup::NAME) {
-            MF_CHECKED
-        } else {
-            MF_UNCHECKED
-        };
-        add(MF_STRING | tick, M_STARTUP, "Start with Windows");
+        add(MF_STRING, M_HOTKEY, tx.change_shortcut);
+        // Goes away together with the menu it is in
+        if let Ok(langs) = CreatePopupMenu() {
+            add_to(langs, ticked(lang.is_none()), M_LANG, tx.like_windows);
+            add_to(langs, MF_SEPARATOR, 0, "");
+            for (i, l) in LANGS.into_iter().enumerate() {
+                let tick = ticked(lang == Some(l));
+                add_to(langs, tick, M_LANG + 1 + i, l.texts().language);
+            }
+            add(MF_POPUP, langs.0 as usize, tx.choose_language);
+        }
+        let tick = ticked(setup::starts_with_windows(setup::NAME));
+        add(tick, M_STARTUP, tx.start_with_windows);
         add(MF_SEPARATOR, 0, "");
-        add(MF_STRING, M_EXIT, "Exit");
+        add(MF_STRING, M_EXIT, tx.exit);
         let first = if recent { M_RECENT } else { M_CAPTURE };
         let _ = SetMenuDefaultItem(m, first as u32, 0);
         let q = pointer();
@@ -949,6 +979,10 @@ fn tray_menu(main: HWND) {
             let on = setup::starts_with_windows(setup::NAME);
             let exe = std::env::current_exe().ok().filter(|_| !on);
             setup::start_with_windows(setup::NAME, exe.as_deref());
+        }
+        M_LANG.. => {
+            let lang = (picked - M_LANG).checked_sub(1).map(|i| LANGS[i]);
+            with(|a| a.set_language(lang));
         }
         M_EXIT => unsafe {
             let _ = DestroyWindow(main);
@@ -1368,6 +1402,7 @@ fn create() -> Result<()> {
     let app = App {
         tray: tray_icon().unwrap_or_default(),
         gfx,
+        tx: settings.texts(),
         main,
         overlay,
         chip,
@@ -1440,10 +1475,7 @@ pub fn run() -> Result<()> {
         a.add_tray();
         // Otherwise there is a message about the shortcut already
         if setup::has_arg("--installed") && a.active == Some(a.settings.hotkey) {
-            let key = a.settings.hotkey.name();
-            a.notify(&format!(
-                "Ready. Press {key} to take a screenshot, twice for recent ones."
-            ));
+            a.notify(&(a.tx.ready)(&a.settings.hotkey.name(a.tx)));
         }
     });
     pump();
@@ -1524,7 +1556,7 @@ fn bench() -> Result<()> {
                     crop: s.screen,
                     objs: vec![],
                 };
-                let mut e = Editor::new(&a.gfx, s.frame.clone(), doc, s.screen, s.k);
+                let mut e = Editor::new(&a.gfx, a.tx, s.frame.clone(), doc, s.screen, s.k);
                 let t = Instant::now();
                 let mut cv = paint::flatten(&e.gfx, &e.frame, &e.doc, 1.0).expect("a canvas");
                 let n = clip::dib(&mut cv).len();

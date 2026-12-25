@@ -6,8 +6,9 @@
 //! installed one.
 
 use crate::app::{MAIN, wide};
+use crate::lang::{Lang, Texts};
 use crate::recent;
-use crate::settings::INI;
+use crate::settings::{INI, Settings};
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
@@ -72,6 +73,8 @@ fn say(s: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
 
 /// Where everything goes.
 struct Place {
+    /// What it says things in.
+    tx: &'static Texts,
     name: String,
     dir: PathBuf,
     exe: PathBuf,
@@ -81,13 +84,18 @@ struct Place {
 
 impl Place {
     fn new(name: &'static str) -> Outcome<Place> {
-        Place::at(name.to_string(), "FlintScreen.exe")
+        let mut p = Place::at(name.to_string(), "FlintScreen.exe")?;
+        // The language chosen in the program, if it is there already
+        p.tx = Settings::read(&p.dir.join(INI)).texts();
+        Ok(p)
     }
     fn at(name: String, exe: &str) -> Outcome<Place> {
-        let dir = known(&FOLDERID_UserProgramFiles)?.join(&name);
+        let tx = Lang::of_windows().texts();
+        let dir = known(&FOLDERID_UserProgramFiles, tx)?.join(&name);
         Ok(Place {
+            tx,
             exe: dir.join(exe),
-            shortcut: known(&FOLDERID_Programs)?.join(format!("{name}.lnk")),
+            shortcut: known(&FOLDERID_Programs, tx)?.join(format!("{name}.lnk")),
             key: format!("{UNINSTALL}\\{name}"),
             dir,
             name,
@@ -97,6 +105,7 @@ impl Place {
     // ---------- installing ----------
 
     fn install(&self, setup: &Path, quiet: bool) -> Outcome<()> {
+        let tx = self.tx;
         let fresh = !self.exe.exists();
         // Only one can have the shortcut, so copies elsewhere have to make room too
         let mut running = self.running(self.name == NAME);
@@ -112,27 +121,16 @@ impl Place {
         };
         if !quiet {
             let before = read(&self.key, "DisplayVersion").unwrap_or_default();
-            let come = if old_data.is_some() {
-                "\n\nYour settings and recent screenshots come along."
-            } else {
-                ""
-            };
             let ask = if renamed {
-                format!(
-                    "Flint is now called FlintScreen. Update to {VERSION}?\n\nYour settings and \
-                     recent screenshots move along, and the old version is removed."
-                )
+                (tx.renamed)(VERSION)
             } else if fresh {
-                format!(
-                    "Install FlintScreen {VERSION}?\n\nIt goes in {} and starts with Windows, which you \
-                     can turn off in its tray menu.{come}",
-                    self.dir.display()
-                )
+                let ask = (tx.install)(VERSION, &self.dir.display().to_string());
+                match old_data {
+                    Some(_) => format!("{ask}\n\n{}", tx.data_comes),
+                    None => ask,
+                }
             } else {
-                format!(
-                    "{}\n\nSettings and recent screenshots stay.",
-                    change(&before)
-                )
+                format!("{}\n\n{}", change(&before, tx), tx.data_stays)
             };
             if say(&ask, MB_OKCANCEL | MB_ICONQUESTION) != IDOK {
                 return Ok(());
@@ -140,21 +138,17 @@ impl Place {
         }
         // Reading and writing instead of copying leaves the "from the internet" mark behind,
         // which would make Windows ask at every start
-        let program = std::fs::read(setup).map_err(|e| format!("Setup can't be read. {e}"))?;
+        let program = std::fs::read(setup).map_err(|e| (tx.setup_unreadable)(&e.to_string()))?;
         self.close(&running)?;
-        let fail = |e: std::io::Error| format!("FlintScreen could not be installed. {e}");
+        let fail = |e: std::io::Error| (tx.install_failed)(&e.to_string());
         std::fs::create_dir_all(&self.dir).map_err(fail)?;
         // Never half a program: the finished file takes the place of the old one
         let new = self.dir.join("FlintScreen.new");
         std::fs::write(&new, &program).map_err(fail)?;
         patiently(|| std::fs::rename(&new, &self.exe)).map_err(fail)?;
         if let Some(from) = &old_data {
-            copy_data(from, &self.dir).map_err(|e| {
-                format!(
-                    "FlintScreen is installed, but not everything could be brought over from {}. {e}",
-                    from.display()
-                )
-            })?;
+            copy_data(from, &self.dir)
+                .map_err(|e| (tx.data_failed)(&from.display().to_string(), &e.to_string()))?;
         }
         self.register(program.len())?;
         let start = if renamed {
@@ -176,7 +170,7 @@ impl Place {
         }
         start
             .spawn()
-            .map_err(|e| format!("FlintScreen is installed but did not start. {e}"))?;
+            .map_err(|e| (tx.start_failed)(&e.to_string()))?;
         Ok(())
     }
 
@@ -214,17 +208,13 @@ impl Place {
             let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
             l.SetPath(&HSTRING::from(self.exe.as_os_str()))?;
             l.SetWorkingDirectory(&HSTRING::from(self.dir.as_os_str()))?;
-            l.SetDescription(w!("Take a screenshot"))?;
+            l.SetDescription(&HSTRING::from(self.tx.shortcut_info))?;
             let to = HSTRING::from(self.shortcut.as_os_str());
             l.cast::<IPersistFile>()?.Save(&to, true)
         };
         match (ok, link()) {
             (true, Ok(())) => Ok(()),
-            _ => Err(
-                "FlintScreen is installed, but could not be added to the Start menu or the list \
-                      of installed apps."
-                    .into(),
-            ),
+            _ => Err(self.tx.register_failed.into()),
         }
     }
     fn uninstall_command(&self, more: &str) -> String {
@@ -261,19 +251,15 @@ impl Place {
     // ---------- uninstalling ----------
 
     fn uninstall(&self, me: &Path, quiet: bool) -> Outcome<()> {
+        let tx = self.tx;
         if *me != self.exe {
-            return Err(
-                "This copy of FlintScreen is not installed, so there is nothing to uninstall. \
-                        Its files can simply be deleted."
-                    .into(),
-            );
+            return Err(tx.not_installed.into());
         }
-        if !quiet && say("Uninstall FlintScreen?", MB_OKCANCEL | MB_ICONQUESTION) != IDOK {
+        if !quiet && say(tx.uninstall, MB_OKCANCEL | MB_ICONQUESTION) != IDOK {
             return Ok(());
         }
-        let ask = "Also delete your FlintScreen settings and recent screenshots?\n\nThis can't be undone.";
         let style = MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2;
-        let erase = !quiet && has_data(&self.dir) && say(ask, style) == IDYES;
+        let erase = !quiet && has_data(&self.dir) && say(tx.erase, style) == IDYES;
         self.close(&self.running(false))?;
         self.unregister();
         if erase {
@@ -285,11 +271,11 @@ impl Place {
         let _ = std::env::set_current_dir(&temp);
         let away = temp.join(format!("flint-removed-{}.exe", std::process::id()));
         std::fs::rename(me, away)
-            .map_err(|e| format!("{} could not be deleted. {e}", me.display()))?;
+            .map_err(|e| (tx.delete_failed)(&me.display().to_string(), &e.to_string()))?;
         // Goes only if it is empty
         let _ = std::fs::remove_dir(&self.dir);
         if !quiet {
-            say("FlintScreen is uninstalled.", MB_OK | MB_ICONINFORMATION);
+            say(tx.uninstalled, MB_OK | MB_ICONINFORMATION);
         }
         Ok(())
     }
@@ -332,11 +318,7 @@ impl Place {
                 let done = WaitForSingleObject(p, 10_000) == WAIT_OBJECT_0;
                 let _ = CloseHandle(p);
                 if !done {
-                    return Err(
-                        "FlintScreen is still running. Exit it from its tray icon, then try \
-                                again."
-                            .into(),
-                    );
+                    return Err(self.tx.still_running.into());
                 }
             }
         }
@@ -358,26 +340,22 @@ fn program_of(pid: u32) -> Option<PathBuf> {
 }
 
 /// "Update FlintScreen 0.1.0 to 0.2.0?", or the like.
-fn change(before: &str) -> String {
+fn change(before: &str, tx: &Texts) -> String {
     let parts = |s: &str| -> Vec<u32> { s.split('.').filter_map(|n| n.parse().ok()).collect() };
     match parts(before).cmp(&parts(VERSION)) {
-        _ if before.is_empty() => format!("Update FlintScreen to {VERSION}?"),
-        std::cmp::Ordering::Less => format!("Update FlintScreen {before} to {VERSION}?"),
-        std::cmp::Ordering::Equal => {
-            format!("FlintScreen {VERSION} is already installed. Install it again?")
-        }
-        std::cmp::Ordering::Greater => {
-            format!("FlintScreen {before} is installed, which is newer. Go back to {VERSION}?")
-        }
+        _ if before.is_empty() => (tx.update)(VERSION),
+        std::cmp::Ordering::Less => (tx.update_from)(before, VERSION),
+        std::cmp::Ordering::Equal => (tx.again)(VERSION),
+        std::cmp::Ordering::Greater => (tx.go_back)(before, VERSION),
     }
 }
 
 // ---------- files ----------
 
-fn known(id: &GUID) -> Outcome<PathBuf> {
+fn known(id: &GUID, tx: &Texts) -> Outcome<PathBuf> {
     unsafe {
         let s = SHGetKnownFolderPath(id, KF_FLAG_CREATE, None)
-            .map_err(|e| format!("Windows did not say where programs go. {e}"))?;
+            .map_err(|e| (tx.no_folder)(&e.to_string()))?;
         let path = OsString::from_wide(s.as_wide()).into();
         CoTaskMemFree(Some(s.0.cast()));
         Ok(path)
@@ -482,6 +460,7 @@ mod tests {
 
     #[test]
     fn says_what_will_change() {
+        let change = |v| change(v, Lang::English.texts());
         assert!(change(VERSION).contains("already installed"));
         assert!(change("0.0.9").starts_with("Update FlintScreen 0.0.9 to"));
         assert!(change("999.0.10").contains("Go back"));

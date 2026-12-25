@@ -1,9 +1,12 @@
 use flint_screen::canvas::Gfx;
 use flint_screen::geom::*;
 use flint_screen::image::Image;
+use flint_screen::lang::*;
 use flint_screen::model::*;
 use flint_screen::recent::*;
 use std::path::PathBuf;
+
+static EN: &Texts = Lang::English.texts();
 
 fn folder(name: &str) -> PathBuf {
     let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
@@ -40,7 +43,7 @@ fn keeps_the_newest_and_leaves_other_files_alone() {
         s.save(shot(&name, picture(300 + i, 100, 77), None));
     }
     s.flush();
-    let l = s.list();
+    let l = s.list(EN);
     assert_eq!(l.len(), 5);
     assert_eq!(l[0].name, "FlintScreen 2026-12-25 100007");
     assert_eq!(l[0].size, (307, 100));
@@ -51,7 +54,7 @@ fn keeps_the_newest_and_leaves_other_files_alone() {
     assert_eq!((t.w, t.h), (200, 65));
     s.delete(&l[0].name);
     s.flush();
-    assert_eq!(s.list().len(), 4);
+    assert_eq!(s.list(EN).len(), 4);
 }
 
 #[test]
@@ -85,7 +88,7 @@ fn pictures_and_annotations_come_back_exactly() {
     let w = s.work(&gfx.wic, &a).unwrap();
     assert_eq!((w.source, w.doc.objs.len()), (picture(100, 50, 998), 0));
     std::fs::write(s.file(&a), "not a png").unwrap();
-    assert!(s.image(&gfx.wic, &a).is_none() && s.list().is_empty());
+    assert!(s.image(&gfx.wic, &a).is_none() && s.list(EN).is_empty());
 }
 
 #[test]
@@ -106,18 +109,18 @@ fn deleted_ones_come_back_until_the_program_ends() {
         s.save(shot(&name(i), picture(20, 10, i), Some(work.clone())));
     }
     s.flush();
-    let before = s.list();
+    let before = s.list(EN);
     s.delete(&name(3));
     s.delete(&name(7));
     s.flush();
-    assert_eq!((s.list().len(), s.deleted()), (28, 2));
+    assert_eq!((s.list(EN).len(), s.deleted()), (28, 2));
     // A new one meanwhile does no harm
     s.save(shot(&name(40), picture(20, 10, 1), None));
     assert_eq!(s.restore(), Some(name(7)), "the last one first");
     assert_eq!(s.restore(), Some(name(3)));
     assert_eq!(s.restore(), None);
     s.flush();
-    assert_eq!(s.list()[1..], before, "in their old places");
+    assert_eq!(s.list(EN)[1..], before, "in their old places");
     assert_eq!(s.image(&gfx.wic, &name(3)), Some(picture(20, 10, 3)));
     assert_eq!(s.work(&gfx.wic, &name(3)), Some(work), "with annotations");
     // There is a limit to what can be brought back, and nothing outlives the program
@@ -128,5 +131,5 @@ fn deleted_ones_come_back_until_the_program_ends() {
     assert_eq!(kept, 21, "20 pictures and the data folder");
     drop(s);
     assert!(!d.join("deleted").exists());
-    assert_eq!(Store::new(d, 50).list().len(), 6);
+    assert_eq!(Store::new(d, 50).list(EN).len(), 6);
 }

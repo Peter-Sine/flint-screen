@@ -100,26 +100,23 @@ pub fn text(owner: HWND) -> Option<String> {
 }
 
 /// Write a PNG to the Screenshots folder and say where.
-pub fn save(cv: &Canvas) -> std::result::Result<PathBuf, String> {
+pub fn save(cv: &Canvas) -> Result<PathBuf> {
     let known = |id| unsafe {
-        let w = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
-        let s = w.to_string().ok();
+        let w = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None)?;
+        let s = w.to_string();
         CoTaskMemFree(Some(w.0.cast()));
-        s.map(PathBuf::from)
+        Ok::<_, Error>(PathBuf::from(s?))
     };
     let dir = known(&FOLDERID_Screenshots)
-        .or_else(|| Some(known(&FOLDERID_Pictures)?.join("Screenshots")))
-        .ok_or("no Pictures folder")?;
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        .or_else(|_| Ok::<_, Error>(known(&FOLDERID_Pictures)?.join("Screenshots")))?;
+    std::fs::create_dir_all(&dir)?;
     let name = time_name();
-    let file = (1..)
-        .map(|i| match i {
-            1 => dir.join(format!("{name}.png")),
-            _ => dir.join(format!("{name} ({i}).png")),
-        })
-        .find(|f| !f.exists())
-        .ok_or("no free name")?;
-    cv.save_png(&file.to_string_lossy())
-        .map_err(|e| e.message())?;
+    let mut file = dir.join(format!("{name}.png"));
+    let mut i = 1;
+    while file.exists() {
+        i += 1;
+        file = dir.join(format!("{name} ({i}).png"));
+    }
+    cv.save_png(&file.to_string_lossy())?;
     Ok(file)
 }

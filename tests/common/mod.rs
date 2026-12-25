@@ -3,6 +3,7 @@
 use flint_screen::canvas::*;
 use flint_screen::editor::*;
 use flint_screen::geom::*;
+use flint_screen::lang::*;
 use flint_screen::model::*;
 use std::rc::Rc;
 
@@ -54,13 +55,17 @@ pub fn editor() -> Editor {
     scaled(1.0)
 }
 pub fn scaled(k: f32) -> Editor {
+    speaking(Lang::English, k)
+}
+pub fn speaking(lang: Lang, k: f32) -> Editor {
+    let tx = lang.texts();
     let gfx = Gfx::new().unwrap();
     let screen = r(0.0, 0.0, 1280.0, 800.0);
     let doc = Doc {
         crop: r(100.0, 80.0, 768.0, 520.0),
         objs: vec![],
     };
-    Editor::new(&gfx, frame(&gfx, 1280.0, 800.0), doc, screen, k)
+    Editor::new(&gfx, tx, frame(&gfx, 1280.0, 800.0), doc, screen, k)
 }
 
 pub fn drag(e: &mut Editor, pts: &[P], m: Mods) {

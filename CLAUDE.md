@@ -10,10 +10,9 @@ Pure Rust on Win32, Direct2D and DirectWrite, no UI framework.
 ## Commands
 
 - `pwsh scripts/check.ps1`: the gate (formatting, lints, tests). Must pass before a commit.
-- `pwsh scripts/release.ps1`: the gate, then `target/release/FlintScreen Setup.exe`. Raise the
-  version in `Cargo.toml` first.
-- Publishing: tag `vX.Y.Z`, and a GitHub release with the setup file attached as
-  `FlintScreen-Setup.exe`. The README links to that name.
+- `pwsh scripts/release.ps1`: the gate, then `target/release/FlintScreen Setup.exe`.
+- Publishing: raise the version in `Cargo.toml`, write what is new in `CHANGELOG.md`, push, then
+  push the tag `vX.Y.Z`. GitHub (`.github/workflows/build.yml`) builds and publishes it. Ask first.
 - `target/release/FlintScreen.exe --bench`: speed and memory on the real screen. The screen dims a
   few times; the clipboard is not touched.
 - `cargo test --test looks` renders the editor to `shots/*.png` to look at.
@@ -31,12 +30,16 @@ Pure Rust on Win32, Direct2D and DirectWrite, no UI framework.
 | `paint.rs`, `canvas.rs`, `icons.rs` | drawing |
 | `recent.rs`, `shelf.rs` | the last screenshots: files and their writer thread; the panel |
 | `setup.rs` | installing, updating, uninstalling: a copy named "… Setup.exe" installs itself |
+| `lang.rs`, `lang/*.rs` | every text people see, one file per language |
 | `clip.rs`, `image.rs`, `settings.rs` | clipboard, PNG files; `FlintScreen.ini` next to the program |
 
 ## Rules
 
 - Speed is the feature. Run `--bench` before and after touching capture, painting or the overlay.
 - `editor.rs`, `select.rs` and `shelf.rs` never touch a window: tests drive them with made-up input.
+- No text for people outside `lang/`. The editor, panel and setup are handed their `Texts` (`tx`),
+  there is no global language. `tests/lang.rs` checks that each language fits its places. Names
+  in files (`Tool::id`) are never translated.
 - All coordinates are physical screen pixels. `k` is the display scale (1 at 96 dpi).
 - Whatever changes how something looks must be in its state in `damage()`, or it won't be
   repainted. `only_what_changed_is_repainted…` catches this; extend it with new features.

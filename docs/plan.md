@@ -18,6 +18,10 @@
 - [ ] Try two monitors with different scales
 - [x] Program icon for FlintScreen.exe
 - [x] Installer
+- [x] Russian
+- [x] GitHub builds the releases
+- [ ] Offer updates in the tray menu: check GitHub about once a day, off the main thread, with a
+      switch to turn it off; check the download before running it
 
 ## Decisions
 
@@ -36,6 +40,13 @@
 - **Installer**: FlintScreen itself, named `FlintScreen Setup.exe`. Installs for the current user,
   without an administrator, in `%LOCALAPPDATA%\Programs\FlintScreen`. An update replaces only the
   program.
+- **Languages**: follows Windows, or what is chosen in the tray menu. Texts are plain Rust, one
+  file per language, so a missing one does not compile and nothing is read or looked up at run
+  time. The mockup stays in English.
+- **Russian**: opacity is "Плотность", as "Непрозрачность" is too long for the ring, and "Copy and
+  close" is "Готово", so the toolbar stays as short as in English.
+- **Releases** are built by GitHub from a tag, with a certificate of origin (attestation). The
+  part that may publish runs none of the code that was built.
 - **Loupe**: 4 times, 31 pixels wide. At 8 times it lost the surroundings and jumped about.
 - **Recent screenshots**: the shortcut pressed twice, or a click on the tray icon. It opens at the
   cursor, so right above the tray from the icon. Clicking one copies it. The last 50 are kept

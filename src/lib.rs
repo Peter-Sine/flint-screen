@@ -6,6 +6,7 @@ pub mod editor;
 pub mod geom;
 pub mod icons;
 pub mod image;
+pub mod lang;
 pub mod model;
 pub mod paint;
 pub mod recent;

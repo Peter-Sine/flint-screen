@@ -4,6 +4,7 @@ use crate::canvas::*;
 use crate::editor::*;
 use crate::geom::*;
 use crate::icons;
+use crate::lang::Texts;
 use crate::model::*;
 use crate::paint;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -29,7 +30,7 @@ pub enum Btn {
 }
 
 /// A row of toolbar items: item, width, height at scale 1.
-fn toolbar(gfx: &Gfx, k: f32) -> Vec<(Btn, f32, f32, f32)> {
+fn toolbar(gfx: &Gfx, tx: &Texts, k: f32) -> Vec<(Btn, f32, f32, f32)> {
     const GROUP: f32 = 10.0;
     let mut out: Vec<(Btn, f32, f32, f32)> = vec![];
     for t in TOOLS {
@@ -42,19 +43,21 @@ fn toolbar(gfx: &Gfx, k: f32) -> Vec<(Btn, f32, f32, f32)> {
     out.push((Btn::Undo, 32.0, 40.0, GROUP));
     out.push((Btn::Redo, 32.0, 40.0, 1.0));
     let wide = |s: &str| gfx.measure(s, FONT * k, true).x / k;
-    out.push((Btn::Save, wide("Save") + 24.0, 40.0, GROUP));
-    out.push((Btn::Done, wide(DONE) + 28.0, 40.0, 1.0));
+    out.push((Btn::Save, wide(tx.save) + 24.0, 40.0, GROUP));
+    out.push((Btn::Done, wide(tx.done) + 28.0, 40.0, 1.0));
     out[0].3 = 0.0;
     out
 }
-const DONE: &str = "Copy and close";
 
 impl Editor {
     // ---------- layout ----------
 
     pub fn bar(&self) -> R {
         let k = self.k;
-        let w: f32 = toolbar(&self.gfx, k).iter().map(|b| b.1 + b.3).sum();
+        let w: f32 = toolbar(&self.gfx, self.tx, k)
+            .iter()
+            .map(|b| b.1 + b.3)
+            .sum();
         let (w, h) = ((w + 14.0) * k, 56.0 * k);
         let (c, s) = (self.doc.crop, self.screen);
         let below = c.bottom() + 10.0 * k;
@@ -76,7 +79,7 @@ impl Editor {
     fn bar_buttons(&self) -> Vec<(Btn, R)> {
         let (k, b) = (self.k, self.bar());
         let mut x = b.x + 7.0 * k;
-        toolbar(&self.gfx, k)
+        toolbar(&self.gfx, self.tx, k)
             .into_iter()
             .map(|(id, w, h, gap)| {
                 x += gap * k;
@@ -87,28 +90,34 @@ impl Editor {
             .collect()
     }
 
-    /// Rows of the popover: caption, property, option names (none for a slider).
-    fn pop_rows(&self) -> Vec<(&'static str, Prop, &'static [&'static str])> {
-        let t = self.kind();
-        let none: &'static [&'static str] = &[];
+    /// Rows of the popover: caption, property, how many options (none for a slider).
+    fn pop_rows(&self) -> Vec<(&'static str, Prop, usize)> {
+        let (t, tx) = (self.kind(), self.tx);
         [
-            ("Type", Prop::Kind, t.kinds()),
-            ("Line", Prop::Line, &LINES[..]),
-            ("Fill", Prop::Fill, t.fills()),
-            (self.width_name(), Prop::Width, none),
-            ("Opacity", Prop::Opacity, none),
+            (tx.kind, Prop::Kind, t.kinds()),
+            (tx.line, Prop::Line, LINES),
+            (tx.fill, Prop::Fill, t.fills()),
+            (tx.width_of(t), Prop::Width, 0),
+            (tx.opacity, Prop::Opacity, 0),
         ]
         .into_iter()
         .filter(|q| t.has(q.1))
         .collect()
     }
+    /// Where the options start, right of the widest caption any tool has.
+    fn pop_left(&self) -> f32 {
+        let (k, tx) = (self.k, self.tx);
+        let all = [tx.kind, tx.line, tx.fill, tx.width, tx.size, tx.opacity];
+        let w = |s| self.gfx.measure(s, FONT * k, false).x;
+        (all.into_iter().map(w).fold(0.0, f32::max) + 16.0 * k).max(72.0 * k)
+    }
     fn pop_box(&self) -> R {
         let k = self.k;
         let rows = self.pop_rows();
         let h: f32 = (rows.iter())
-            .map(|q| if q.2.is_empty() { 32.0 } else { 36.0 } + 6.0)
+            .map(|q| if q.2 == 0 { 32.0 } else { 36.0 } + 6.0)
             .sum();
-        let (w, h) = (292.0 * k, (h + 14.0) * k);
+        let (w, h) = (self.pop_left() + 220.0 * k, (h + 14.0) * k);
         let (b, s) = (self.bar(), self.screen);
         let at = self
             .bar_buttons()
@@ -128,14 +137,14 @@ impl Editor {
     }
     fn pop_buttons(&self) -> Vec<(Btn, R)> {
         let (k, b) = (self.k, self.pop_box());
-        let (x, mut y) = (b.x + 72.0 * k, b.y + 10.0 * k);
+        let (x, mut y) = (b.x + self.pop_left(), b.y + 10.0 * k);
         let mut out = vec![];
-        for (_, prop, names) in self.pop_rows() {
-            if names.is_empty() {
+        for (_, prop, n) in self.pop_rows() {
+            if n == 0 {
                 out.push((Btn::Slider(prop), r(x, y, 156.0 * k, 32.0 * k)));
                 y += 38.0 * k;
             } else {
-                for i in 0..names.len() {
+                for i in 0..n {
                     let q = r(x + i as f32 * 34.0 * k, y, 33.0 * k, 36.0 * k);
                     out.push((Btn::Opt(prop, i), q));
                 }
@@ -182,7 +191,7 @@ impl Editor {
     fn tag(&self) -> R {
         let (k, c, s) = (self.k, self.doc.crop, self.screen);
         let w = self.gfx.measure(&self.size_text(), FONT * k, true).x
-            + self.gfx.measure(COPIED, FONT * k, false).x
+            + self.gfx.measure(self.tx.on_clipboard, FONT * k, false).x
             + 28.0 * k;
         let h = 29.0 * k;
         let above = c.y - h - 7.0 * k;
@@ -221,17 +230,18 @@ impl Editor {
         let b = self.hot.filter(|_| self.tip)?;
         let all = self.bar_buttons().into_iter().chain(self.pop_buttons());
         let at = all.into_iter().find(|q| q.0 == b)?.1;
+        let (kind, tx) = (self.kind(), self.tx);
         let s = match b {
-            Btn::Tool(t) => format!("{} ({})", t.name(), t.key()),
-            Btn::Color(i) => format!("{} ({})", COLORS[i].0, i + 1),
-            Btn::Style => "Type, line, width and opacity".into(),
-            Btn::Undo => "Undo (Ctrl+Z)".into(),
-            Btn::Redo => "Redo (Ctrl+Y)".into(),
-            Btn::Save => "Save as PNG (Ctrl+S)".into(),
-            Btn::Done => "Enter".into(),
-            Btn::Opt(Prop::Kind, i) => self.kind().kinds().get(i)?.to_string(),
-            Btn::Opt(Prop::Line, i) => LINES[i].into(),
-            Btn::Opt(_, i) => self.kind().fills().get(i)?.to_string(),
+            Btn::Tool(t) => format!("{} ({})", tx.tool(t), t.key()),
+            Btn::Color(i) => format!("{} ({})", tx.colors[i], i + 1),
+            Btn::Style => tx.tip_style.into(),
+            Btn::Undo => tx.tip_undo.into(),
+            Btn::Redo => tx.tip_redo.into(),
+            Btn::Save => tx.tip_save.into(),
+            Btn::Done => tx.tip_done.into(),
+            Btn::Opt(Prop::Kind, i) => tx.kinds(kind).get(i)?.to_string(),
+            Btn::Opt(Prop::Line, i) => tx.lines[i].into(),
+            Btn::Opt(_, i) => tx.fills(kind).get(i)?.to_string(),
             Btn::Slider(_) => return None,
         };
         let (k, sc) = (self.k, self.screen);
@@ -479,7 +489,7 @@ impl Editor {
         let at = p(b.x + 10.0 * k, b.center().y);
         cv.label(&s, at, FONT * k, true, Align::Left, INK);
         let at = p(b.right() - 10.0 * k, b.center().y);
-        cv.label(COPIED, at, FONT * k, false, Align::Right, INK);
+        cv.label(self.tx.on_clipboard, at, FONT * k, false, Align::Right, INK);
     }
 
     /// A short line in the current style.
@@ -554,7 +564,7 @@ impl Editor {
                     }
                 }
                 Btn::Color(i) => {
-                    let color = COLORS[i].1;
+                    let color = COLORS[i];
                     if self.styled() && self.style().color == color {
                         cv.dot(c, 13.0 * k, INK, 1.0);
                         cv.dot(c, 11.0 * k, 0xffffff, 1.0);
@@ -568,10 +578,10 @@ impl Editor {
                 }
                 Btn::Undo => icons::draw(cv, icons::UNDO, c, k * 0.83, INK, a),
                 Btn::Redo => icons::draw(cv, icons::REDO, c, k * 0.83, INK, a),
-                Btn::Save => cv.label("Save", c, FONT * k, true, Align::Center, INK),
+                Btn::Save => cv.label(self.tx.save, c, FONT * k, true, Align::Center, INK),
                 Btn::Done => {
                     cv.round(b, 8.0 * k, if hot { 0x2c423d } else { INK }, 1.0);
-                    cv.label(DONE, c, FONT * k, true, Align::Center, 0xffffff);
+                    cv.label(self.tx.done, c, FONT * k, true, Align::Center, 0xffffff);
                 }
                 _ => {}
             }
@@ -583,7 +593,7 @@ impl Editor {
         cv.panel(b, 12.0 * k, k);
         let mut y = b.y + 10.0 * k;
         for (name, _, opts) in self.pop_rows() {
-            let h = if opts.is_empty() { 32.0 } else { 36.0 } * k;
+            let h = if opts == 0 { 32.0 } else { 36.0 } * k;
             let at = p(b.x + 12.0 * k, y + h / 2.0);
             cv.label(name, at, FONT * k, false, Align::Left, MUTE);
             y += h + 6.0 * k;
@@ -627,4 +637,3 @@ impl Editor {
         }
     }
 }
-const COPIED: &str = "On the clipboard";

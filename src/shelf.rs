@@ -6,6 +6,7 @@ use crate::editor::{Mods, vk};
 use crate::geom::*;
 use crate::icons::{self, Icon};
 use crate::image::Image;
+use crate::lang::Texts;
 use crate::model::INK;
 use crate::recent::{Entry, Store};
 use std::rc::Rc;
@@ -23,7 +24,6 @@ const THUMB: P = p(200.0, 124.0);
 /// Text on the buttons, as large as the size under a thumbnail.
 const SMALL: f32 = 13.0;
 const ICON: f32 = 15.0;
-const UNDO: &str = "Undo delete";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
@@ -42,6 +42,7 @@ pub fn thumb_size(k: f32) -> P {
 
 pub struct Shelf {
     gfx: Rc<Gfx>,
+    tx: &'static Texts,
     pub area: R,
     k: f32,
     entries: Vec<Entry>,
@@ -65,6 +66,7 @@ impl Shelf {
     /// without its taskbar) allows. From the tray icon that is right above the tray.
     pub fn new(
         gfx: &Rc<Gfx>,
+        tx: &'static Texts,
         entries: Vec<Entry>,
         screen: R,
         k: f32,
@@ -88,6 +90,7 @@ impl Shelf {
             .max(screen.y + edge);
         Shelf {
             gfx: gfx.clone(),
+            tx,
             area: r(x.round(), y.round(), w, h),
             k,
             thumbs: vec![None; entries.len()],
@@ -151,31 +154,40 @@ impl Shelf {
     }
     fn folder_button(&self) -> R {
         let (k, a) = (self.k, self.area);
-        let w = self.gfx.measure("Open folder", SMALL * k, false).x + (ICON + 21.0) * k;
+        let w = self.gfx.measure(self.tx.open_folder, SMALL * k, false).x + (ICON + 21.0) * k;
         r(a.right() - PAD * k - w, a.y + 8.0 * k, w, 32.0 * k)
     }
     /// Left of the folder, as long as there is something to bring back.
     fn undo_button(&self) -> Option<R> {
         let (k, b) = (self.k, self.folder_button());
-        let w = self.gfx.measure(UNDO, SMALL * k, false).x + (ICON + 21.0) * k;
+        let w = self.gfx.measure(self.tx.undo_delete, SMALL * k, false).x + (ICON + 21.0) * k;
         (self.deleted > 0).then(|| r(b.x - w - 4.0 * k, b.y, w, b.h))
     }
-    /// The buttons on the selected card.
+    /// The buttons on the selected card. Where the words are too long, the last ones have only
+    /// their icon.
     fn buttons(&self) -> Vec<(Act, Icon, &'static str, R)> {
         let (k, c) = (self.k, self.card(self.sel));
         let (y, h) = (c.bottom() - 35.0 * k, 30.0 * k);
         let mut x = c.x + 4.0 * k;
         let mut out = vec![];
-        for (act, icon, name) in [
-            (Act::Copy, icons::DUPLICATE, "Copy"),
-            (Act::Edit, icons::EDIT, "Edit"),
-            (Act::Open, icons::OPEN, "Open"),
-        ] {
-            let w = self.gfx.measure(name, SMALL * k, false).x + (ICON + 14.0) * k;
+        let bin = r(c.right() - 32.0 * k, y, 28.0 * k, h);
+        let all = [
+            (Act::Copy, icons::DUPLICATE, self.tx.copy),
+            (Act::Edit, icons::EDIT, self.tx.edit),
+            (Act::Open, icons::OPEN, self.tx.open),
+        ];
+        let bare = (ICON + 14.0) * k;
+        let wide = |name| self.gfx.measure(name, SMALL * k, false).x + bare;
+        for (i, (act, icon, name)) in all.into_iter().enumerate() {
+            let after = (all.len() - 1 - i) as f32 * bare;
+            // In a language where they all fit, they all have their word
+            let full: f32 = all[i..].iter().map(|b| wide(b.2)).sum();
+            let room = bin.x - x;
+            let fits = full <= room || i == 0 && wide(name) + after <= room;
+            let (name, w) = if fits { (name, wide(name)) } else { ("", bare) };
             out.push((act, icon, name, r(x, y, w, h)));
             x += w;
         }
-        let bin = r(c.right() - 32.0 * k, y, 28.0 * k, h);
         out.push((Act::Delete, icons::DELETE, "", bin));
         out
     }
@@ -279,31 +291,31 @@ impl Shelf {
         cv.draw(a, |cv| {
             cv.fill(a, 0xffffff, 1.0);
             let y = a.y + 24.0 * k;
-            let title = "Recent screenshots";
+            let title = self.tx.recent;
             let x = a.x + (PAD + 4.0) * k;
             cv.label(title, p(x, y), 17.0 * k, true, Align::Left, INK);
             if !self.is_empty() {
                 let x = x + self.gfx.measure(title, 17.0 * k, true).x + 14.0 * k;
-                let hint = "Click to copy";
+                let hint = self.hint();
                 cv.label(hint, p(x, y), 14.0 * k, false, Align::Left, MUTE);
             }
             let b = self.folder_button();
             if self.hot == Some(Act::Folder) {
                 cv.round(b, 8.0 * k, SOFT, 1.0);
             }
-            self.button(cv, icons::FOLDER, "Open folder", b, INK);
+            self.button(cv, icons::FOLDER, self.tx.open_folder, b, INK);
             if let Some(b) = self.undo_button() {
                 // Tinted, to be found right after a slip
                 let hot = self.hot == Some(Act::Undo);
                 cv.round(b, 8.0 * k, if hot { 0xffd98a } else { 0xffedc2 }, 1.0);
-                self.button(cv, icons::UNDO, UNDO, b, INK);
+                self.button(cv, icons::UNDO, self.tx.undo_delete, b, INK);
             }
             if self.is_empty() {
                 let c = p(a.center().x, a.y + (HEAD + CARD.y / 2.0) * k - 12.0 * k);
                 let s = if self.deleted > 0 {
-                    "Nothing left. Ctrl+Z brings back the last one deleted.".into()
+                    self.tx.none_left.to_string()
                 } else {
-                    format!("No screenshots yet. Press {} to take one.", self.hotkey)
+                    (self.tx.none_yet)(&self.hotkey)
                 };
                 cv.label(&s, c, 15.0 * k, false, Align::Center, MUTE);
             }
@@ -323,6 +335,16 @@ impl Shelf {
                 );
             }
         });
+    }
+
+    /// What a click does. Says the word that a button has no room for.
+    fn hint(&self) -> &'static str {
+        match self.hot {
+            Some(Act::Edit) => self.tx.edit,
+            Some(Act::Open) => self.tx.open,
+            Some(Act::Delete) => self.tx.delete,
+            _ => self.tx.click_to_copy,
+        }
     }
 
     fn paint_card(&self, cv: &mut Canvas, i: usize) {
@@ -349,7 +371,7 @@ impl Shelf {
         if self.copied == Some(i) {
             cv.fill(well, INK, 0.72);
             cv.label(
-                "Copied",
+                self.tx.copied,
                 well.center(),
                 20.0 * k,
                 true,

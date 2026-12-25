@@ -25,6 +25,21 @@ const SPOT: [(P, P); 8] = [
     (p(-51.0, -61.0), p(-50.0, -40.0)),
 ];
 
+/// Whether a label of this size, centred on `at`, stays inside wedge `i`.
+fn inside(i: usize, at: P, size: P) -> bool {
+    // Letters are lower than their line
+    let (x, y) = (size.x / 2.0, size.y / 2.0 - 4.0);
+    let (sin, cos) = (i as f32 * 45.0).to_radians().sin_cos();
+    [p(-x, -y), p(x, -y), p(x, y), p(-x, y)]
+        .into_iter()
+        .all(|q| {
+            // Turned so that the wedge points up
+            let q = at + q;
+            let q = p(q.x * cos + q.y * sin, q.y * cos - q.x * sin);
+            let half = 22.5f32.to_radians().tan();
+            q.x.abs() <= -q.y * half && (R0..=R1).contains(&q.len())
+        })
+}
 #[derive(Clone, Copy, Debug)]
 pub enum Act {
     Pick(Tool, Option<usize>),
@@ -96,14 +111,14 @@ impl Editor {
             .map(|t| {
                 let now = self.styles.get(t).kind;
                 Wedge {
-                    name: t.name(),
+                    name: self.tx.tool(t),
                     icon: match t {
                         Arrow | Shape => Self::kind_icon(t, now),
                         _ => icons::tool(t),
                     },
                     off: false,
                     act: Some(Act::Pick(t, None)),
-                    opts: (t.kinds().iter().enumerate())
+                    opts: (self.tx.kinds(t).iter().enumerate())
                         .map(|(i, name)| Opt {
                             name,
                             look: Look::Icon(Self::kind_icon(t, i)),
@@ -117,7 +132,7 @@ impl Editor {
     }
 
     fn style_wedges(&self) -> Vec<Wedge> {
-        let kind = self.kind();
+        let (kind, tx) = (self.kind(), self.tx);
         let wedge = |name, icon, prop: Prop, list: Vec<(&'static str, Look, f32)>| Wedge {
             name,
             icon,
@@ -146,24 +161,24 @@ impl Editor {
             opts: vec![],
         };
         let names = match kind {
-            Tool::Text | Tool::Step => ["Tiny", "Small", "Medium", "Large", "Huge"],
-            _ => ["Hairline", "Thin", "Medium", "Thick", "Heavy"],
+            Tool::Text | Tool::Step => tx.sizes,
+            _ => tx.widths,
         };
         vec![
             wedge(
-                "Type",
+                tx.kind,
                 icons::TYPE,
                 Prop::Kind,
-                icons_of(kind.kinds(), &|i| Self::kind_icon(kind, i)),
+                icons_of(tx.kinds(kind), &|i| Self::kind_icon(kind, i)),
             ),
             wedge(
-                "Line",
+                tx.line,
                 icons::LINE_ICONS[1],
                 Prop::Line,
-                icons_of(&LINES, &|i| icons::LINE_ICONS[i]),
+                icons_of(&tx.lines, &|i| icons::LINE_ICONS[i]),
             ),
             wedge(
-                "Opacity",
+                tx.opacity,
                 icons::OPACITY,
                 Prop::Opacity,
                 [("100%", 1.0), ("75%", 0.75), ("50%", 0.5), ("25%", 0.25)]
@@ -171,7 +186,7 @@ impl Editor {
                     .to_vec(),
             ),
             wedge(
-                self.width_name(),
+                tx.width_of(kind),
                 match kind {
                     Tool::Text => icons::LETTERS,
                     Tool::Step => icons::DOTS,
@@ -189,21 +204,21 @@ impl Editor {
                     })
                     .collect(),
             ),
-            act("Delete", icons::DELETE, Act::Delete),
-            act("Duplicate", icons::DUPLICATE, Act::Duplicate),
+            act(tx.delete, icons::DELETE, Act::Delete),
+            act(tx.duplicate, icons::DUPLICATE, Act::Duplicate),
             wedge(
-                "Color",
+                tx.color,
                 icons::COLOR,
                 Prop::Color,
-                (COLORS.iter().enumerate())
-                    .map(|(i, c)| (c.0, Look::Color(c.1), i as f32))
+                (tx.colors.into_iter().zip(COLORS).enumerate())
+                    .map(|(i, (n, c))| (n, Look::Color(c), i as f32))
                     .collect(),
             ),
             wedge(
-                "Fill",
+                tx.fill,
                 icons::FILL_ICONS[1],
                 Prop::Fill,
-                icons_of(kind.fills(), &|i| icons::FILL_ICONS[i]),
+                icons_of(tx.fills(kind), &|i| icons::FILL_ICONS[i]),
             ),
         ]
     }
@@ -310,6 +325,52 @@ impl Editor {
         }
     }
 
+    /// Font size, icon and label centre for this wedge. Long words are a little smaller.
+    fn wedge_label(&self, i: usize, name: &str) -> (f32, P, P) {
+        let k = self.k;
+        let (icon, label) = SPOT[i];
+        let mut spots = vec![(icon, label)];
+        if i == 0 {
+            // The label at the top is at the narrow end. Outside, as at the bottom, is more room.
+            spots.push((SPOT[4].0 * -1.0, SPOT[4].1 * -1.0));
+        }
+        for font in [13.0, 12.5, 12.0] {
+            let size = self.gfx.measure(name, font * k, false) * (1.0 / k);
+            if let Some(q) = spots.iter().find(|q| inside(i, q.1, size)) {
+                return (font, q.0, q.1);
+            }
+        }
+        (11.0, icon, label)
+    }
+
+    /// How a name fits in the middle: broken if that helps, then smaller.
+    fn hub(&self, name: &str) -> (String, f32) {
+        let k = self.k;
+        let share = |s: &str| 52.0 * k / self.gfx.measure(s, 13.0 * k, true).x;
+        let mut s = name.to_string();
+        if share(&s) < 1.0 && s.contains('\u{ad}') {
+            s = s.replace('\u{ad}', "-\n");
+        }
+        let size = (13.0 * share(&s).min(1.0) * k * 4.0).floor() / 4.0;
+        (s, size)
+    }
+
+    /// Names too long for their place in the ring.
+    #[doc(hidden)]
+    pub fn ring_misfits(&self) -> Vec<&'static str> {
+        let Some(g) = &self.ring else { return vec![] };
+        let k = self.k;
+        let mut out = vec![];
+        for (i, w) in g.wedges.iter().enumerate() {
+            if self.wedge_label(i, w.name).0 < 12.0 {
+                out.push(w.name);
+            }
+            let small = |o: &&Opt| self.hub(o.name).1 < 10.0 * k;
+            out.extend(w.opts.iter().filter(small).map(|o| o.name));
+        }
+        out
+    }
+
     pub fn paint_ring(&self, cv: &Canvas) {
         let Some(g) = &self.ring else { return };
         let (k, c) = (self.k, g.center);
@@ -346,11 +407,10 @@ impl Editor {
         for (i, w) in g.wedges.iter().enumerate() {
             let ink = if g.main == Some(i) { 0xffffff } else { INK };
             let a = if w.off { 0.28 } else { 1.0 };
-            let (icon, label) = SPOT[i];
+            let (font, icon, label) = self.wedge_label(i, w.name);
             icons::draw(cv, w.icon, c + icon * k, k, ink, a);
-            let h = self.gfx.measure(w.name, 13.0 * k, false).y;
-            let at = c + label * k - p(0.0, h / 2.0);
-            cv.text(w.name, at, 13.0 * k, false, Align::Center, ink, a);
+            let at = c + label * k - p(0.0, self.gfx.measure(w.name, font * k, false).y / 2.0);
+            cv.text(w.name, at, font * k, false, Align::Center, ink, a);
         }
         let mut hub = "";
         if let Some(i) = g.main {
@@ -396,9 +456,8 @@ impl Editor {
             cv.dot(q, 6.0 * k, 0xffffff, 1.0);
             cv.dot(q, 5.0 * k, RED, 1.0);
         } else {
-            let w = self.gfx.measure(hub, 13.0 * k, true).x;
-            let size = (13.0 * (52.0 * k / w).min(1.0) * k * 4.0).floor() / 4.0;
-            cv.label(hub, c, size, true, Align::Center, INK);
+            let (s, size) = self.hub(hub);
+            cv.label(&s, c, size, true, Align::Center, INK);
         }
     }
 }

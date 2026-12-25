@@ -3,6 +3,7 @@ mod common;
 use common::*;
 use flint_screen::editor::*;
 use flint_screen::geom::*;
+use flint_screen::lang::*;
 use flint_screen::model::*;
 
 fn busy_scene(k: f32) -> Editor {
@@ -46,7 +47,7 @@ fn busy_scene(k: f32) -> Editor {
                 kind,
                 fill,
                 line: fill,
-                color: COLORS[3].1,
+                color: COLORS[3],
                 ..st
             };
             let o = p(125.0 + kind as f32 * 80.0, 400.0 + fill as f32 * 62.0);
@@ -56,7 +57,7 @@ fn busy_scene(k: f32) -> Editor {
     for (i, c) in COLORS.iter().enumerate().take(3) {
         put(
             Tool::Step,
-            Style { color: c.1, ..st },
+            Style { color: *c, ..st },
             Geo::At(p(560.0 + i as f32 * 60.0, 430.0)),
         );
     }
@@ -118,7 +119,7 @@ fn text_boxes() {
     for (i, c) in COLORS.iter().enumerate() {
         for fill in 0..3 {
             let style = Style {
-                color: c.1,
+                color: *c,
                 fill,
                 width: [5.0, 7.0, 14.0][fill],
                 ..Style::default()
@@ -158,7 +159,7 @@ fn readme() {
         })
     };
     let st = Style::default();
-    let color = |i: usize| COLORS[i].1;
+    let color = |i: usize| COLORS[i];
     let yellow = Style {
         color: color(1),
         ..st
@@ -208,4 +209,30 @@ fn readme() {
     e.moved(c + p(57.0, 57.0), NONE);
     e.moved(c + p(92.0, 92.0), NONE);
     shot(&e, "12-readme");
+}
+
+#[test]
+fn russian() {
+    let new = || speaking(Lang::Russian, 1.0);
+    let mut e = new();
+    key(&mut e, 'R');
+    drag(&mut e, &[p(150.0, 200.0), p(400.0, 300.0)], NONE);
+    e.pop = true;
+    e.hot = Some(flint_screen::ui::Btn::Opt(Prop::Kind, 0));
+    e.tip = true;
+    shot(&e, "13-ru-popover");
+
+    let mut e = new();
+    e.down(p(300.0, 400.0), true, NONE);
+    e.moved(p(360.0, 400.0), NONE);
+    e.moved(p(381.0, 297.0), NONE);
+    shot(&e, "14-ru-ring-tools");
+
+    let mut e = new();
+    key(&mut e, 'R');
+    drag(&mut e, &[p(300.0, 250.0), p(500.0, 350.0)], NONE);
+    e.down(p(300.0, 300.0), true, NONE);
+    e.moved(p(300.0 - 70.0, 300.0 - 130.0), NONE);
+    e.moved(p(250.0, 170.0), NONE);
+    shot(&e, "15-ru-ring-styles");
 }

@@ -167,7 +167,7 @@ fn styles_are_remembered_per_tool_and_change_the_selection() {
     let s = e.doc.objs[0].style;
     assert_eq!((s.kind, s.width, s.line), (1, 9.0, DASHED));
     assert_eq!(s.opacity, 0.95);
-    assert_eq!(s.color, COLORS[3].1);
+    assert_eq!(s.color, COLORS[3]);
     assert_eq!(*e.styles.get(Tool::Arrow), s);
     assert_eq!(e.styles.get(Tool::Shape).color, RED);
 }

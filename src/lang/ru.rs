@@ -1,0 +1,151 @@
+use super::Texts;
+
+pub static TEXTS: Texts = Texts {
+    language: "Русский",
+
+    tools: [
+        "Выбор",
+        "Стрелка",
+        "Кривая",
+        "Фигура",
+        "Маркер",
+        "Текст",
+        "Номер",
+        "Пиксели",
+        "Обрезка",
+    ],
+    arrows: [
+        "Клином",
+        "Обычная",
+        "Открытая",
+        "Двойная",
+        "От точки",
+        "Линия",
+    ],
+    shapes: [
+        "Прямо\u{ad}угольник",
+        "Скруг\u{ad}лённый",
+        "Эллипс",
+        "Ромб",
+        "Треу\u{ad}гольник",
+    ],
+    lines: ["Сплошная", "Штрихи", "Точки"],
+    shape_fills: ["Контур", "Оттенок", "Полная"],
+    text_fills: ["Ореол", "Светлая", "Цветная"],
+    colors: ["Красный", "Жёлтый", "Зелёный", "Синий", "Чёрный"],
+    widths: ["Волосок", "Тонкая", "Средняя", "Толстая", "Жирная"],
+    sizes: ["Мини", "Мелкий", "Средний", "Крупный", "Огромный"],
+    kind: "Вид",
+    line: "Линия",
+    fill: "Заливка",
+    width: "Толщина",
+    size: "Размер",
+    opacity: "Плотность",
+    color: "Цвет",
+    delete: "Удалить",
+    duplicate: "Копия",
+
+    save: "Сохранить",
+    done: "Готово",
+    on_clipboard: "В буфере обмена",
+    tip_style: "Вид, линия, толщина и плотность",
+    tip_undo: "Отменить (Ctrl+Z)",
+    tip_redo: "Повторить (Ctrl+Y)",
+    tip_save: "Сохранить в PNG (Ctrl+S)",
+    tip_done: "Скопировать и закрыть (Enter)",
+    copied: "Скопировано",
+    not_copied: "Не скопировано",
+    clipboard_busy: "Буфер обмена занят другой программой. Нажмите Ctrl+C, чтобы повторить.",
+    saved: |file| format!("Сохранено: {file}"),
+    not_saved: |why| format!("Не сохранено: {why}"),
+
+    recent: "Последние снимки",
+    click_to_copy: "Щёлкните, чтобы скопировать",
+    open_folder: "Открыть папку",
+    undo_delete: "Вернуть удалённый",
+    copy: "Копировать",
+    edit: "Изменить",
+    open: "Открыть",
+    none_yet: |key| format!("Снимков пока нет. Нажмите {key}, чтобы сделать первый."),
+    none_left: "Ничего не осталось. Ctrl+Z вернёт последний удалённый снимок.",
+    yesterday: |time| format!("Вчера {time}"),
+    months: [
+        "янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек",
+    ],
+
+    capture: "Сделать снимок",
+    change_shortcut: "Сменить сочетание клавиш…",
+    choose_language: "Язык (Language)",
+    like_windows: "Как в Windows",
+    start_with_windows: "Запускать вместе с Windows",
+    exit: "Выход",
+    tray: |key| format!("FlintScreen: {key} — снимок экрана"),
+    tray_with_recent: |key| {
+        format!("FlintScreen: {key} — снимок экрана, {key} дважды — последние снимки")
+    },
+    ready: |key| {
+        format!("Всё готово. Нажмите {key}, чтобы сделать снимок, или дважды — последние снимки.")
+    },
+    no_capture: "Не удалось сделать снимок экрана.",
+    no_copy: "Не удалось скопировать этот снимок.",
+    no_open: "Не удалось открыть этот снимок.",
+
+    press_shortcut: "Нажмите новое сочетание клавиш",
+    esc_keeps: |key| format!("Сейчас: {key}. Esc — оставить."),
+    esc_cancels: "Esc — отмена.",
+    add_modifier: "Добавьте к этой клавише Ctrl, Alt или Win.",
+    shortcut_taken: |key| format!("{key} уже занято. Попробуйте другое."),
+    using_other: |want, now| {
+        format!(
+            "{want} занято другой программой. Пока работает {now}. FlintScreen вернётся к {want}, \
+             как только оно освободится."
+        )
+    },
+    using_none: |want| {
+        format!(
+            "{want} занято другой программой. Пока пользуйтесь значком в области уведомлений. \
+             FlintScreen вернётся к {want}, как только оно освободится."
+        )
+    },
+    key_space: "Пробел",
+    key_other: |n| format!("клавиша {n}"),
+
+    install: |version, dir| {
+        format!(
+            "Установить FlintScreen {version}?\n\nПапка: {dir}\n\nПрограмма будет запускаться вместе \
+             с Windows. Это можно отключить в меню её значка в области уведомлений."
+        )
+    },
+    data_comes: "Ваши настройки и последние снимки будут перенесены.",
+    renamed: |version| {
+        format!(
+            "Flint теперь называется FlintScreen. Обновить до версии {version}?\n\nВаши настройки и \
+             последние снимки будут перенесены, а старая версия удалена."
+        )
+    },
+    update: |version| format!("Обновить FlintScreen до версии {version}?"),
+    update_from: |from, to| format!("Обновить FlintScreen с версии {from} до {to}?"),
+    again: |version| format!("FlintScreen {version} уже установлен. Установить ещё раз?"),
+    go_back: |now, to| {
+        format!("Установлена более новая версия FlintScreen, {now}. Вернуться к {to}?")
+    },
+    data_stays: "Настройки и последние снимки сохранятся.",
+    setup_unreadable: |why| format!("Не удалось прочитать файл установки. {why}"),
+    install_failed: |why| format!("Не удалось установить FlintScreen. {why}"),
+    data_failed: |dir, why| {
+        format!("FlintScreen установлен, но не всё удалось перенести из папки {dir}. {why}")
+    },
+    start_failed: |why| format!("FlintScreen установлен, но не запустился. {why}"),
+    register_failed: "FlintScreen установлен, но его не удалось добавить в меню «Пуск» или в \
+                      список установленных приложений.",
+    shortcut_info: "Сделать снимок экрана",
+    not_installed: "Эта копия FlintScreen не установлена, поэтому удалять нечего. Её файлы можно \
+                    просто стереть.",
+    uninstall: "Удалить FlintScreen?",
+    erase: "Удалить также настройки FlintScreen и последние снимки?\n\nОтменить это будет нельзя.",
+    delete_failed: |file, why| format!("Не удалось удалить {file}. {why}"),
+    uninstalled: "FlintScreen удалён.",
+    still_running: "FlintScreen ещё работает. Закройте его через значок в области уведомлений и \
+                    попробуйте снова.",
+    no_folder: |why| format!("Windows не сообщила, где хранятся программы. {why}"),
+};

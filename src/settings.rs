@@ -1,7 +1,8 @@
 //! Settings live in `FlintScreen.ini` next to the program, so the folder can be moved or deleted whole.
 
+use crate::lang::{Lang, Texts};
 use crate::model::*;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hotkey {
@@ -13,7 +14,7 @@ pub struct Hotkey {
 pub const PRINT_SCREEN: u32 = 0x2c;
 
 impl Hotkey {
-    pub fn name(self) -> String {
+    pub fn name(self, tx: &Texts) -> String {
         let mut s = String::new();
         for (bit, n) in [(8, "Win+"), (2, "Ctrl+"), (1, "Alt+"), (4, "Shift+")] {
             if self.mods & bit != 0 {
@@ -24,11 +25,11 @@ impl Hotkey {
             PRINT_SCREEN => "PrtSc".to_string(),
             0x70..=0x87 => format!("F{}", self.key - 0x6f),
             0x30..=0x39 | 0x41..=0x5a => char::from(self.key as u8).to_string(),
-            0x20 => "Space".into(),
+            0x20 => tx.key_space.into(),
             0x2d => "Insert".into(),
             0x13 => "Pause".into(),
             0x91 => "Scroll Lock".into(),
-            k => format!("key {k}"),
+            k => (tx.key_other)(&k.to_string()),
         }
     }
     /// Plain letters would be stolen from every other program.
@@ -45,6 +46,8 @@ pub struct Settings {
     pub styles: Styles,
     /// How many screenshots to keep for later. None at 0.
     pub recent: usize,
+    /// The chosen language, or none to follow Windows.
+    pub lang: Option<Lang>,
 }
 
 impl Default for Settings {
@@ -56,6 +59,7 @@ impl Default for Settings {
             },
             styles: Styles::default(),
             recent: 50,
+            lang: None,
         }
     }
 }
@@ -68,8 +72,14 @@ fn file() -> Option<PathBuf> {
 
 impl Settings {
     pub fn load() -> Settings {
-        let text = file().and_then(|f| std::fs::read_to_string(f).ok());
-        text.map_or_else(Settings::default, |t| Settings::parse(&t))
+        file().map_or_else(Settings::default, |f| Settings::read(&f))
+    }
+    pub fn read(file: &Path) -> Settings {
+        let text = std::fs::read_to_string(file);
+        text.map_or_else(|_| Settings::default(), |t| Settings::parse(&t))
+    }
+    pub fn texts(&self) -> &'static Texts {
+        self.lang.unwrap_or_else(Lang::of_windows).texts()
     }
     pub fn save(&self) {
         if let Some(f) = file() {
@@ -80,14 +90,17 @@ impl Settings {
 
     fn text(&self) -> String {
         let mut s = format!(
-            "hotkey = {} {}\nrecent = {}\n",
-            self.hotkey.mods, self.hotkey.key, self.recent
+            "hotkey = {} {}\nrecent = {}\nlanguage = {}\n",
+            self.hotkey.mods,
+            self.hotkey.key,
+            self.recent,
+            self.lang.map_or("windows", Lang::code)
         );
         for t in TOOLS.into_iter().filter(|t| t.has(Prop::Color)) {
             let q = self.styles.get(t);
             s += &format!(
                 "{} = {} {} {} {} {} {:06x}\n",
-                t.name(),
+                t.id(),
                 q.kind,
                 q.line,
                 q.fill,
@@ -118,7 +131,9 @@ impl Settings {
                 if let Some(n) = num(0) {
                     out.recent = n.clamp(0.0, 1000.0) as usize;
                 }
-            } else if let Some(t) = TOOLS.into_iter().find(|t| t.name() == name.trim()) {
+            } else if name.trim() == "language" {
+                out.lang = v.first().and_then(|s| Lang::from_code(s));
+            } else if let Some(t) = TOOLS.into_iter().find(|t| t.id() == name.trim()) {
                 let color = v.get(5).and_then(|s| u32::from_str_radix(s, 16).ok());
                 let (Some(kind), Some(line), Some(fill)) = (num(0), num(1), num(2)) else {
                     continue;
@@ -152,12 +167,16 @@ mod tests {
         let mut s = Settings {
             hotkey: Hotkey { mods: 6, key: 0x53 },
             recent: 7,
+            lang: Some(Lang::Russian),
             ..Settings::default()
         };
         s.styles.get_mut(Tool::Shape).kind = 4;
         s.styles.get_mut(Tool::Arrow).opacity = 0.35;
         let t = Settings::parse(&s.text());
         assert_eq!(t.text(), s.text());
+        assert_eq!(t.lang, Some(Lang::Russian));
+        assert_eq!(Settings::parse("language = windows").lang, None);
+        assert_eq!(Settings::parse("language = xx").lang, None);
         let bad = "recent = -5\nrecent = many\nhotkey = 0 65\nArrow = 99 0 0 7 1 e5322d\nShape = x\nCurve = 1 1 0 NaN 1 e5322d\n==";
         let t = Settings::parse(bad);
         assert_eq!(t.hotkey, Settings::default().hotkey);
@@ -169,7 +188,7 @@ mod tests {
 
     #[test]
     fn hotkey_names() {
-        let h = |mods, key| Hotkey { mods, key }.name();
+        let h = |mods, key| Hotkey { mods, key }.name(Lang::English.texts());
         assert_eq!(h(0, PRINT_SCREEN), "PrtSc");
         assert_eq!(h(6, 0x53), "Ctrl+Shift+S");
         assert_eq!(h(0, 0x7b), "F12");

@@ -3,6 +3,7 @@
 
 use crate::canvas::{Frame, Gfx};
 use crate::geom::*;
+use crate::lang::Texts;
 use crate::model::*;
 use crate::ring::Ring;
 use crate::spline;
@@ -84,6 +85,7 @@ pub struct Asks {
 
 pub struct Editor {
     pub gfx: Rc<Gfx>,
+    pub tx: &'static Texts,
     pub frame: Rc<Frame>,
     /// The monitor the panels must stay on, and its scale (1 at 96 dpi).
     pub screen: R,
@@ -124,9 +126,17 @@ pub struct Editor {
 const MS: fn(u64) -> Duration = Duration::from_millis;
 
 impl Editor {
-    pub fn new(gfx: &Rc<Gfx>, frame: Rc<Frame>, doc: Doc, screen: R, k: f32) -> Editor {
+    pub fn new(
+        gfx: &Rc<Gfx>,
+        tx: &'static Texts,
+        frame: Rc<Frame>,
+        doc: Doc,
+        screen: R,
+        k: f32,
+    ) -> Editor {
         Editor {
             gfx: gfx.clone(),
+            tx,
             frame,
             screen,
             k,
@@ -185,13 +195,6 @@ impl Editor {
     pub fn styled(&self) -> bool {
         self.kind().has(Prop::Opacity)
     }
-    pub fn width_name(&self) -> &'static str {
-        if matches!(self.kind(), Tool::Text | Tool::Step) {
-            "Size"
-        } else {
-            "Width"
-        }
-    }
 
     pub fn get(&self, prop: Prop) -> f32 {
         let s = self.style();
@@ -203,7 +206,7 @@ impl Editor {
             Prop::Opacity => s.opacity,
             Prop::Color => COLORS
                 .iter()
-                .position(|c| c.1 == s.color)
+                .position(|c| *c == s.color)
                 .map_or(-1.0, |i| i as f32),
         }
     }
@@ -220,7 +223,7 @@ impl Editor {
             Prop::Fill => s.fill = v as usize,
             Prop::Width => s.width = v.round().clamp(2.0, 24.0),
             Prop::Opacity => s.opacity = ((v * 20.0).round() / 20.0).clamp(0.1, 1.0),
-            Prop::Color => s.color = COLORS[v as usize].1,
+            Prop::Color => s.color = COLORS[v as usize],
         };
         change(self.styles.get_mut(kind));
         if let Some(i) = self.target() {
@@ -254,18 +257,20 @@ impl Editor {
         self.live(prop, self.get(prop) + n * step);
         let v = self.get(prop);
         self.show_hud(if prop == Prop::Width {
-            format!("{} {}", self.width_name(), self.kind().size(v).round())
+            let t = self.kind();
+            format!("{} {}", self.tx.width_of(t), t.size(v).round())
         } else {
-            format!("Opacity {:.0}%", v * 100.0)
+            format!("{} {:.0}%", self.tx.opacity, v * 100.0)
         });
     }
     fn cycle(&mut self, prop: Prop) {
-        let names: &[&str] = match prop {
-            Prop::Kind => self.kind().kinds(),
-            Prop::Line => &LINES,
-            _ => self.kind().fills(),
+        let (kind, tx) = (self.kind(), self.tx);
+        let names = match prop {
+            Prop::Kind => tx.kinds(kind),
+            Prop::Line => &tx.lines,
+            _ => tx.fills(kind),
         };
-        if self.kind().has(prop) && !names.is_empty() {
+        if kind.has(prop) && !names.is_empty() {
             let i = (self.get(prop) as usize + 1) % names.len();
             self.apply(prop, i as f32);
             self.show_hud(names[i].to_string());
@@ -953,7 +958,7 @@ impl Editor {
                     self.flush();
                     self.end_typing();
                     self.asks.copy_now = true;
-                    self.say("Copied");
+                    self.say(self.tx.copied);
                 }
                 _ => {}
             }

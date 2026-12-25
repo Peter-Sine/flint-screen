@@ -10,6 +10,7 @@ area, and it is on the clipboard before you let go of the mouse. Every edit afte
 - **Edits in place**: arrows, curves, shapes, highlighter, text, numbered steps, pixelation and
   crop. Hold the right button for a ring with all tools and styles.
 - **Recent screenshots**: press PrtSc twice for the last 50, to copy, open or go on editing.
+- **English and Russian** (from version 0.4): follows Windows, or choose in the tray menu.
 - Still pictures only, no video. Nothing leaves your computer.
 
 ## Install
@@ -18,8 +19,10 @@ Download [FlintScreen-Setup.exe](https://github.com/PeterSinelnikov/flint-screen
 and run it. It installs for your account only, without an administrator, and running a newer one
 updates it. Uninstall it from the list of installed apps in Windows.
 
-The file is not signed, so Windows may warn that it doesn't know the publisher. To go on, choose
-"More info", then "Run anyway".
+From version 0.4 on, GitHub builds the file from the code here, which
+`gh attestation verify FlintScreen-Setup.exe -R PeterSinelnikov/flint-screen` confirms. It is not
+signed, so Windows may warn that it doesn't know the publisher. To go on, choose "More info", then
+"Run anyway".
 
 If another program uses PrtSc, FlintScreen starts with a different shortcut and takes PrtSc over
 once it is free. "Change shortcut…" in the tray menu sets another one.
@@ -43,7 +46,11 @@ runs formatting, lints and tests; `pwsh scripts/release.ps1` does that and makes
 `target\release`.
 
 [CLAUDE.md](CLAUDE.md) has a map of the code and its rules, [docs/plan.md](docs/plan.md) the
-decisions, and [mockup/index.html](mockup/index.html) the interactive mockup it was built from.
+decisions, [CHANGELOG.md](CHANGELOG.md) what is new, and
+[mockup/index.html](mockup/index.html) the interactive mockup it was built from.
+
+To add a language, copy `src/lang/en.rs`, translate it and add it in `src/lang.rs`. The compiler
+finds what is missing, and the tests find what is too long.
 
 ## License
 

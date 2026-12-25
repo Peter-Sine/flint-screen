@@ -6,13 +6,7 @@ use crate::spline::*;
 pub const RED: u32 = 0xe5322d;
 pub const YELLOW: u32 = 0xffd60a;
 pub const INK: u32 = 0x14211f;
-pub const COLORS: [(&str, u32); 5] = [
-    ("Red", RED),
-    ("Yellow", YELLOW),
-    ("Green", 0x16924c),
-    ("Blue", 0x1769e0),
-    ("Black", INK),
-];
+pub const COLORS: [u32; 5] = [RED, YELLOW, 0x16924c, 0x1769e0, INK];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
@@ -43,7 +37,8 @@ pub enum Prop {
 }
 
 impl Tool {
-    pub fn name(self) -> &'static str {
+    /// Its name in files. Never changes; people see `Texts::tool`.
+    pub fn id(self) -> &'static str {
         [
             "Select",
             "Arrow",
@@ -80,38 +75,42 @@ impl Tool {
             _ => width,
         }
     }
-    pub fn fills(self) -> &'static [&'static str] {
+    /// How many there are to choose from.
+    pub fn fills(self) -> usize {
         match self {
-            Shape => &["Outline", "Tinted", "Filled"],
             // Behind text: only a thin halo, a light box, or a box in the color
-            Text => &["Halo", "Light box", "Color box"],
-            _ => &[],
+            Shape | Text => FILLS,
+            _ => 0,
         }
     }
-    pub fn kinds(self) -> &'static [&'static str] {
+    pub fn kinds(self) -> usize {
         match self {
-            Arrow | Curve => &["Tapered", "Classic", "Open", "Double", "Dot start", "Line"],
-            Shape => &["Rectangle", "Rounded", "Ellipse", "Diamond", "Triangle"],
-            _ => &[],
+            Arrow | Curve => ARROWS,
+            Shape => SHAPES,
+            _ => 0,
         }
     }
 }
 
-// Indexes into Tool::kinds
+// Kinds of arrows and curves
+pub const ARROWS: usize = 6;
 pub const TAPER: usize = 0;
 pub const OPEN: usize = 2;
 pub const DOUBLE: usize = 3;
 pub const DOT: usize = 4;
 pub const PLAIN: usize = 5;
+// Kinds of shapes
+pub const SHAPES: usize = 5;
 pub const ROUNDED: usize = 1;
 pub const ELLIPSE: usize = 2;
 pub const DIAMOND: usize = 3;
 pub const TRIANGLE: usize = 4;
 
-pub const LINES: [&str; 3] = ["Solid", "Dashed", "Dotted"];
+pub const LINES: usize = 3;
 pub const SOLID: usize = 0;
 pub const DASHED: usize = 1;
 pub const DOTTED: usize = 2;
+pub const FILLS: usize = 3;
 pub const TINT: usize = 1;
 pub const FILLED: usize = 2;
 
@@ -141,10 +140,10 @@ impl Default for Style {
 impl Style {
     /// Whether `tool` can have this style; files may contain anything.
     pub fn fits(&self, tool: Tool) -> bool {
-        self.kind < tool.kinds().len().max(1)
-            && self.line < LINES.len()
-            && self.fill < tool.fills().len().max(1)
-            && COLORS.iter().any(|c| c.1 == self.color)
+        self.kind < tool.kinds().max(1)
+            && self.line < LINES
+            && self.fill < tool.fills().max(1)
+            && COLORS.contains(&self.color)
     }
 }
 

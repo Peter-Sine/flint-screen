@@ -8,6 +8,7 @@
 
 use crate::geom::*;
 use crate::image::{self, Image};
+use crate::lang::Texts;
 use crate::model::*;
 use std::cell::RefCell;
 use std::fmt::Write;
@@ -175,13 +176,13 @@ impl Store {
     }
 
     /// Newest first.
-    pub fn list(&self) -> Vec<Entry> {
+    pub fn list(&self, tx: &Texts) -> Vec<Entry> {
         let today = now();
         (names(&self.dir).into_iter())
             .filter_map(|name| {
                 Some(Entry {
                     size: png_size(&self.file(&name))?,
-                    when: when(&name, &today),
+                    when: when(&name, &today, tx),
                     name,
                 })
             })
@@ -337,7 +338,7 @@ fn day_number(y: i32, m: i32, d: i32) -> i32 {
 }
 
 /// "14:32", "Yesterday 14:32" or "23 Dec 14:32".
-fn when(name: &str, today: &SYSTEMTIME) -> String {
+fn when(name: &str, today: &SYSTEMTIME, tx: &Texts) -> String {
     let at = &name[DATE..];
     let n = |a: usize, b: usize| at[a..b].parse::<i32>().unwrap_or(0);
     let (y, m, d) = (n(0, 4), n(5, 7), n(8, 10));
@@ -345,11 +346,10 @@ fn when(name: &str, today: &SYSTEMTIME) -> String {
     let now = day_number(today.wYear.into(), today.wMonth.into(), today.wDay.into());
     match now - day_number(y, m, d) {
         0 => time,
-        1 => format!("Yesterday {time}"),
+        1 => (tx.yesterday)(&time),
         _ => {
-            let months = "JanFebMarAprMayJunJulAugSepOctNovDec";
-            let m = (m.clamp(1, 12) as usize - 1) * 3;
-            format!("{d} {} {time}", &months[m..m + 3])
+            let month = tx.months[m.clamp(1, 12) as usize - 1];
+            format!("{d} {month} {time}")
         }
     }
 }
@@ -364,7 +364,7 @@ fn write(doc: &Doc, k: f32) -> String {
         let _ = write!(
             s,
             "{} {} {} {} {} {} {:06x}",
-            o.tool.name(),
+            o.tool.id(),
             q.kind,
             q.line,
             q.fill,
@@ -413,7 +413,7 @@ fn parse(text: &str, full: R) -> Option<(Doc, f32)> {
         };
         let mut it = line.splitn(8, ' ');
         let name = it.next()?;
-        let tool = TOOLS.into_iter().find(|t| t.name() == name)?;
+        let tool = TOOLS.into_iter().find(|t| t.id() == name)?;
         let mut num = || it.next()?.parse::<f32>().ok().filter(|n| n.is_finite());
         let (kind, line, fill) = (num()? as usize, num()? as usize, num()? as usize);
         let (width, opacity) = (num()?.clamp(2.0, 24.0), num()?.clamp(0.1, 1.0));
@@ -456,6 +456,7 @@ fn parse(text: &str, full: R) -> Option<(Doc, f32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lang::Lang;
 
     fn scene() -> Doc {
         let st = Style::default();
@@ -520,6 +521,7 @@ mod tests {
             wDay: d,
             ..Default::default()
         };
+        let when = |n, today: &SYSTEMTIME| when(n, today, Lang::English.texts());
         let n = "FlintScreen 2024-02-29 090500";
         assert_eq!(when(n, &day(2024, 2, 29)), "09:05");
         assert_eq!(when(n, &day(2024, 3, 1)), "Yesterday 09:05");

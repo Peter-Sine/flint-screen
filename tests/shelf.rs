@@ -2,10 +2,12 @@ use flint_screen::canvas::*;
 use flint_screen::editor::{Mods, vk};
 use flint_screen::geom::*;
 use flint_screen::image::Image;
+use flint_screen::lang::*;
 use flint_screen::recent::*;
 use flint_screen::shelf::*;
 use std::path::PathBuf;
 
+static EN: &Texts = Lang::English.texts();
 const NONE: Mods = Mods {
     shift: false,
     ctrl: false,
@@ -25,6 +27,7 @@ fn shelf(n: usize) -> Shelf {
     let gfx = Gfx::new().unwrap();
     Shelf::new(
         &gfx,
+        EN,
         entries(n),
         screen,
         1.0,
@@ -118,10 +121,16 @@ fn render() {
     }
     store.flush();
     std::fs::create_dir_all("shots").unwrap();
-    for (n, file) in [(30, "10-recent"), (0, "11-recent-empty")] {
+    for (n, file, lang) in [
+        (30, "10-recent", Lang::English),
+        (0, "11-recent-empty", Lang::English),
+        (30, "10-recent-ru", Lang::Russian),
+        (0, "11-recent-empty-ru", Lang::Russian),
+    ] {
         let screen = r(0.0, 0.0, 1920.0, 1080.0);
         let mut s = Shelf::new(
             &gfx,
+            lang.texts(),
             entries(n),
             screen,
             1.0,
@@ -144,7 +153,7 @@ fn opens_at_the_pointer_and_stays_on_the_screen() {
     let screen = r(-1920.0, 0.0, 1920.0, 1032.0);
     for k in [1.0, 1.5, 3.0] {
         for n in [0, 1, 5, 50] {
-            let open = |q| Shelf::new(&gfx, entries(n), screen, k, q, "PrtSc".into());
+            let open = |q| Shelf::new(&gfx, EN, entries(n), screen, k, q, "PrtSc".into());
             for x in [-1920.0, -1500.0, -900.0, -200.0, -1.0] {
                 for y in [0.0, 300.0, 700.0, 1060.0] {
                     let a = open(p(x, y)).area;
@@ -159,7 +168,7 @@ fn opens_at_the_pointer_and_stays_on_the_screen() {
     }
     // With room, a click without moving copies the newest
     let q = p(-1500.0, 200.0);
-    let mut s = Shelf::new(&gfx, entries(30), screen, 1.0, q, "PrtSc".into());
+    let mut s = Shelf::new(&gfx, EN, entries(30), screen, 1.0, q, "PrtSc".into());
     assert_eq!((s.press(q), s.sel), (Some(Act::Copy), 0));
 }
 
