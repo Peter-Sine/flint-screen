@@ -6,13 +6,13 @@ use crate::capture::{self, Grabber};
 use crate::clip;
 use crate::editor::{Cursor, Editor, Mods};
 use crate::geom::*;
-use crate::icons;
 use crate::image::Image;
 use crate::model::*;
 use crate::paint;
 use crate::recent::{Shot, Store, Work};
 use crate::select::Select;
 use crate::settings::*;
+use crate::setup;
 use crate::shelf::{self, Act, Shelf};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -22,7 +22,6 @@ use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Registry::*;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -39,7 +38,7 @@ const TIMER: usize = 1;
 const RETRY: usize = 2;
 /// In the bindings this sits behind the whole of common controls.
 const WM_MOUSELEAVE: u32 = 0x02a3;
-const MAIN: PCWSTR = w!("FlintMain");
+pub const MAIN: PCWSTR = w!("FlintMain");
 
 // Tray menu
 const M_CAPTURE: usize = 1;
@@ -101,7 +100,7 @@ fn with<T>(f: impl FnOnce(&mut App) -> T) -> Option<T> {
     APP.with(|a| a.try_borrow_mut().ok().and_then(|mut a| a.as_mut().map(f)))
 }
 
-fn wide(s: &str) -> Vec<u16> {
+pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
 fn down(k: VIRTUAL_KEY) -> bool {
@@ -876,63 +875,14 @@ fn cloak(h: HWND, on: bool) {
     let _ = unsafe { DwmSetWindowAttribute(h, DWMWA_CLOAK, (&raw const v).cast(), 4) };
 }
 
-fn tray_icon(gfx: &Rc<Gfx>) -> Option<HICON> {
-    let n = unsafe { GetSystemMetrics(SM_CXSMICON) };
-    let area = r(0.0, 0.0, n as f32, n as f32);
-    let mut cv = Canvas::new(gfx, area).ok()?;
-    let k = n as f32 / 24.0;
-    cv.draw(area, |cv| {
-        cv.round(area, 5.0 * k, INK, 1.0);
-        icons::draw(cv, icons::BOLT, area.center(), k * 0.85, YELLOW, 1.0);
-    });
-    let mut px = vec![];
-    cv.rows(area, |_, _, row| px.extend_from_slice(row));
+/// The program's own icon, which `build.rs` puts in as number 1.
+fn tray_icon() -> Option<HICON> {
     unsafe {
-        let color = CreateBitmap(n, n, 1, 32, Some(px.as_ptr().cast()));
-        let blank = vec![0u8; (n * n) as usize];
-        let mask = CreateBitmap(n, n, 1, 1, Some(blank.as_ptr().cast()));
-        let icon = CreateIconIndirect(&ICONINFO {
-            fIcon: TRUE,
-            hbmMask: mask,
-            hbmColor: color,
-            ..Default::default()
-        });
-        let _ = DeleteObject(color.into());
-        let _ = DeleteObject(mask.into());
-        icon.ok()
-    }
-}
-
-// ---------- starting with Windows ----------
-
-const RUN: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-
-fn starts_with_windows() -> bool {
-    let name = w!("Flint");
-    unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            RUN,
-            name,
-            RRF_RT_REG_SZ,
-            None,
-            None,
-            None,
-        )
-        .is_ok()
-    }
-}
-fn start_with_windows(on: bool) {
-    let name = w!("Flint");
-    unsafe {
-        if !on {
-            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, name);
-        } else if let Ok(exe) = std::env::current_exe() {
-            let v = wide(&format!("\"{}\"", exe.display()));
-            let n = (v.len() * 2) as u32;
-            let data = Some(v.as_ptr().cast());
-            let _ = RegSetKeyValueW(HKEY_CURRENT_USER, RUN, name, REG_SZ.0, data, n);
-        }
+        let n = GetSystemMetrics(SM_CXSMICON);
+        let own = GetModuleHandleW(None).ok()?;
+        let icon = PCWSTR(std::ptr::without_provenance(1));
+        let h = LoadImageW(Some(own.into()), icon, IMAGE_ICON, n, n, LR_DEFAULTCOLOR);
+        Some(HICON(h.ok()?.0))
     }
 }
 
@@ -953,7 +903,7 @@ fn tray_menu(main: HWND) {
         }
         add(MF_SEPARATOR, 0, "");
         add(MF_STRING, M_HOTKEY, "Change shortcut…");
-        let tick = if starts_with_windows() {
+        let tick = if setup::starts_with_windows("Flint") {
             MF_CHECKED
         } else {
             MF_UNCHECKED
@@ -982,7 +932,11 @@ fn tray_menu(main: HWND) {
         M_HOTKEY => unsafe {
             let _ = PostMessageW(Some(main), SETUP, WPARAM(0), LPARAM(0));
         },
-        M_STARTUP => start_with_windows(!starts_with_windows()),
+        M_STARTUP => {
+            let on = setup::starts_with_windows("Flint");
+            let exe = std::env::current_exe().ok().filter(|_| !on);
+            setup::start_with_windows("Flint", exe.as_deref());
+        }
         M_EXIT => unsafe {
             let _ = DestroyWindow(main);
         },
@@ -1033,6 +987,15 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
             },
             WM_DISPLAYCHANGE => {
                 with(|a| a.grabber = Grabber::new());
+            }
+            WM_CLOSE => {
+                // An update or Windows wants it closed: keep what is being edited
+                with(|a| {
+                    if matches!(a.stage, Stage::Edit(_)) {
+                        a.leave_editor(false);
+                    }
+                });
+                let _ = DestroyWindow(h);
             }
             WM_DESTROY => {
                 with(|a| {
@@ -1390,7 +1353,7 @@ fn create() -> Result<()> {
     let dir = std::env::current_exe().map(|e| e.with_file_name("recent"));
     let store = (dir.ok().filter(|_| settings.recent > 0)).map(|d| Store::new(d, settings.recent));
     let app = App {
-        tray: tray_icon(&gfx).unwrap_or_default(),
+        tray: tray_icon().unwrap_or_default(),
         gfx,
         main,
         overlay,
@@ -1435,13 +1398,16 @@ fn pump() {
 pub fn run() -> Result<()> {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        if std::env::args().any(|a| a == "--bench") {
+        if setup::run() {
+            return Ok(());
+        }
+        if setup::has_arg("--bench") {
             return bench();
         }
         let once = CreateMutexW(None, false, w!("FlintScreenshotTool"));
         let already = GetLastError() == ERROR_ALREADY_EXISTS;
         // For testing next to one in daily use
-        let apart = std::env::args().any(|a| a == "--apart");
+        let apart = setup::has_arg("--apart");
         if once.is_ok() && already && !apart {
             // Starting it again means "take a screenshot"
             if let Ok(h) = FindWindowW(MAIN, None) {
@@ -1455,8 +1421,17 @@ pub fn run() -> Result<()> {
     }
     create()?;
     with(|a| {
+        // First, because without an icon messages don't show; then again with the shortcut
+        a.add_tray();
         a.start_hotkey();
         a.add_tray();
+        // Otherwise there is a message about the shortcut already
+        if setup::has_arg("--installed") && a.active == Some(a.settings.hotkey) {
+            let key = a.settings.hotkey.name();
+            a.notify(&format!(
+                "Ready. Press {key} to take a screenshot, twice for recent ones."
+            ));
+        }
     });
     pump();
     // Release the graphics objects now: during thread shutdown it is too late and crashes

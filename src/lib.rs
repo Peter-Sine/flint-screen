@@ -12,6 +12,7 @@ pub mod recent;
 pub mod ring;
 pub mod select;
 pub mod settings;
+pub mod setup;
 pub mod shelf;
 pub mod spline;
 pub mod ui;

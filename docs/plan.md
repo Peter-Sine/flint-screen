@@ -16,7 +16,8 @@
 
 - [ ] Daily use for a while; collect annoyances here
 - [ ] Try two monitors with different scales
-- [ ] Program icon for flint.exe
+- [x] Program icon for flint.exe
+- [x] Installer
 
 ## Decisions
 
@@ -29,6 +30,10 @@
 - **Unsigned program**, PrtSc can be reassigned: both fine for the user.
 - **PrtSc in use by another program**: Flint starts with a free stand-in, says which one, and
   switches to PrtSc within 3 seconds of it becoming free.
+- **Name and icon**: flint is the stone that strikes a spark. The icon is a bolt between two crop
+  marks, on yellow so it shows on light and dark taskbars.
+- **Installer**: Flint itself, named `Flint Setup.exe`. Installs for the current user, without an
+  administrator, in `%LOCALAPPDATA%\Programs\Flint`. An update replaces only the program.
 - **Recent screenshots**: the shortcut pressed twice, or a click on the tray icon. It opens at the
   cursor, so right above the tray from the icon. Clicking one copies it. The last 50 are kept (`recent = 50` in `flint.ini`, 0 turns it off) in `recent` next
   to the program, not in Pictures, which may be synced to a cloud.

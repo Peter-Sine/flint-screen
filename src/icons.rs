@@ -111,4 +111,3 @@ pub const COLOR: Icon = &[(
 )];
 pub const CLOSE: Icon = &[("M7 7l10 10M17 7L7 17", 0.0, S, 0)];
 pub const CHEVRON: Icon = &[("M7 10l5 5 5-5", 0.0, S, 0)];
-pub const BOLT: Icon = &[("M14 2L4 13.5h7L9 22l11-12.5h-7z", 1.0, 0.0, 0)];

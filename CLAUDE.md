@@ -10,10 +10,12 @@ Pure Rust on Win32, Direct2D and DirectWrite, no UI framework. "Flint" is a plac
 ## Commands
 
 - `pwsh scripts/check.ps1`: the gate (formatting, lints, tests). Must pass before a commit.
-- `cargo build --release`, then `target/release/flint.exe`. Exit from the tray before rebuilding.
+- `pwsh scripts/release.ps1`: the gate, then `target/release/Flint Setup.exe`. Raise the version in
+  `Cargo.toml` first.
 - `target/release/flint.exe --bench`: speed and memory on the real screen. The screen dims a few
   times; the clipboard is not touched.
 - `cargo test --test looks` renders the editor to `shots/*.png` to look at.
+- `cargo run --example icon` draws `assets/flint.ico`; `build.rs` puts it into the program.
 
 ## Map
 
@@ -26,6 +28,7 @@ Pure Rust on Win32, Direct2D and DirectWrite, no UI framework. "Flint" is a plac
 | `model.rs`, `spline.rs`, `geom.rs` | annotations, curves, geometry, undo; no Windows calls |
 | `paint.rs`, `canvas.rs`, `icons.rs` | drawing |
 | `recent.rs`, `shelf.rs` | the last screenshots: files and their writer thread; the panel |
+| `setup.rs` | installing, updating, uninstalling: a copy named "… Setup.exe" installs itself |
 | `clip.rs`, `image.rs`, `settings.rs` | clipboard, PNG files; `flint.ini` next to the program |
 
 ## Rules
@@ -43,8 +46,10 @@ Pure Rust on Win32, Direct2D and DirectWrite, no UI framework. "Flint" is a plac
 
 ## Traps
 
-- `target/release` holds the user's `flint.ini` and `recent` when they run it from there. Don't
-  `cargo clean`, and test with a copy elsewhere: `flint.exe --apart` runs next to another one.
+- `target/release` may still hold the user's `flint.ini` and `recent` from before the installer.
+  Don't `cargo clean` without asking.
+- The installed Flint is in daily use. Test next to it: `--apart` runs a second copy, and makes
+  setup install as "Flint Test"; `--quiet` skips the questions.
 - The first Desktop Duplication frame is black (`LastPresentTime == 0`). Wait for the next one,
   and check pixels, not just timings.
 - Our own Win32 calls send messages back to us. `with()` ignores them while the app is busy;

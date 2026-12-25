@@ -200,6 +200,13 @@ impl Drop for Store {
     }
 }
 
+/// Delete every screenshot in `dir`, and the folder if nothing else is in it.
+pub fn erase(dir: &Path) {
+    names(dir).iter().for_each(|n| remove(dir, n));
+    let _ = std::fs::remove_dir(dir.join("data"));
+    let _ = std::fs::remove_dir(dir);
+}
+
 // ---------- files ----------
 
 fn data(dir: &Path, name: &str, ending: &str) -> PathBuf {
