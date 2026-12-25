@@ -14,16 +14,15 @@ area, and it is on the clipboard before you let go of the mouse. Every edit afte
 
 ## Install
 
-There is no download yet, so build the setup file. It needs [Rust](https://rustup.rs) with the
-MSVC tools and PowerShell 7:
+Download [FlintScreen-Setup.exe](https://github.com/PeterSinelnikov/flint-screen/releases/latest/download/FlintScreen-Setup.exe)
+and run it. It installs for your account only, without an administrator, and running a newer one
+updates it. Uninstall it from the list of installed apps in Windows.
 
-```powershell
-pwsh scripts/release.ps1
-```
+The file is not signed, so Windows may warn that it doesn't know the publisher. To go on, choose
+"More info", then "Run anyway".
 
-Then run `target\release\FlintScreen Setup.exe`. It installs for your account only, without an
-administrator, and running a newer one updates it. If another program uses PrtSc, FlintScreen
-starts with a different shortcut and takes PrtSc over once it is free.
+If another program uses PrtSc, FlintScreen starts with a different shortcut and takes PrtSc over
+once it is free. "Change shortcut…" in the tray menu sets another one.
 
 ## Keys
 
@@ -39,6 +38,14 @@ starts with a different shortcut and takes PrtSc over once it is free.
 
 ## Development
 
-`pwsh scripts/check.ps1` runs formatting, lints and tests. [CLAUDE.md](CLAUDE.md) has a map of the
-code and its rules, [docs/plan.md](docs/plan.md) the decisions, and
-[mockup/index.html](mockup/index.html) the interactive mockup it was built from.
+It needs [Rust](https://rustup.rs) with the MSVC tools, and PowerShell 7. `pwsh scripts/check.ps1`
+runs formatting, lints and tests; `pwsh scripts/release.ps1` does that and makes the setup file in
+`target\release`.
+
+[CLAUDE.md](CLAUDE.md) has a map of the code and its rules, [docs/plan.md](docs/plan.md) the
+decisions, and [mockup/index.html](mockup/index.html) the interactive mockup it was built from.
+
+## License
+
+[MIT](LICENSE). It is built with Microsoft's [windows](https://github.com/microsoft/windows-rs)
+crates, which are under MIT or Apache 2.0.

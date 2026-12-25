@@ -12,6 +12,8 @@ Pure Rust on Win32, Direct2D and DirectWrite, no UI framework.
 - `pwsh scripts/check.ps1`: the gate (formatting, lints, tests). Must pass before a commit.
 - `pwsh scripts/release.ps1`: the gate, then `target/release/FlintScreen Setup.exe`. Raise the
   version in `Cargo.toml` first.
+- Publishing: tag `vX.Y.Z`, and a GitHub release with the setup file attached as
+  `FlintScreen-Setup.exe`. The README links to that name.
 - `target/release/FlintScreen.exe --bench`: speed and memory on the real screen. The screen dims a
   few times; the clipboard is not touched.
 - `cargo test --test looks` renders the editor to `shots/*.png` to look at.
