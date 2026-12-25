@@ -362,7 +362,8 @@ $('bar').innerHTML=`<div>${TOOLS.map(([id,k,n,p])=>`<button class="tool${PROPS[i
 <div><button class="txt" id="save" title="Save (Ctrl+S)">Save</button><button class="go" id="done" title="Copy and close (Enter)">Copy and close</button></div>`;
 function pick(t){flush();endType();tool=t;hover=-1;if(t!='select')sel=picked=-1;else picked=sel;if(!PROPS[t])closePop();sync();cv.style.cursor=t=='select'?'default':t=='text'?'text':'crosshair';draw()}
 const DASH={solid:'none',dashed:'7 4',dotted:'.1 6'};
-const stroke=(o,w=34)=>`<svg width="${w}" height="22" aria-hidden="true"><path d="M6 11h${w-12}" fill="none" stroke="${o.c||RED}" stroke-width="${Math.max(2,Math.min(14,(o.w||16)*.62))}" stroke-dasharray="${DASH[o.d]||'none'}" stroke-linecap="${o.d=='dashed'?'butt':'round'}" opacity="${o.a??1}"/></svg>`;
+const small=(o,w)=>{const q=Math.min(o.w,11);return`<svg width="${w}" height="24" aria-hidden="true" opacity="${o.a??1}">`+(kind()=='text'?`<text x="${w/2}" y="${12+(13+q*1.7)*.2}" text-anchor="middle" font-weight="700" font-size="${(13+q*1.7)*.55}" fill="${o.c}">Aa</text>`:`<circle cx="${w/2}" cy="12" r="${(10+q)*.5}" fill="${o.c}"/>`)+'</svg>'};
+const stroke=(o,w=34)=>['text','step'].includes(kind())?small(o,w):`<svg width="${w}" height="22" aria-hidden="true"><path d="M6 11h${w-12}" fill="none" stroke="${o.c||RED}" stroke-width="${Math.max(2,Math.min(14,(o.w||16)*.62))}" stroke-dasharray="${DASH[o.d]||'none'}" stroke-linecap="${o.d=='dashed'?'butt':'round'}" opacity="${o.a??1}"/></svg>`;
 function sync(){
   const k=kind(),o=cur();TOOLS.forEach(([id])=>$('t-'+id).setAttribute('aria-pressed',id==tool));COLORS.forEach(([,c],i)=>$('col'+i).setAttribute('aria-pressed',c==o.c));
   for(const id of['arrow','shape'])$('t-'+id).firstChild.innerHTML=ic(variants(id).find(q=>q[0]==st[id].v)[2]);
@@ -374,7 +375,8 @@ function set(key,val){const k=kind();if(key=='c'?!st[k].c:!PROPS[k].includes(key
 const apply=(key,val)=>{if(set(key,val)&&!drag&&!typing)commit();sync();draw()};
 function live(key,val){if(!set(key,val))return;sync();draw();clearTimeout(liveTimer);liveTimer=setTimeout(flush,250)}
 function flush(){if(!liveTimer)return;clearTimeout(liveTimer);liveTimer=0;if(!drag&&!typing&&doc)commit()}
-const bump=(key,n)=>{const o=cur();if(!PROPS[kind()].includes(key))return;live(key,key=='w'?Math.max(2,Math.min(24,o.w+n)):Math.round(Math.max(.1,Math.min(1,o.a+n*.05))*100)/100);hud(key=='w'?`${label('w')} ${cur().w}`:`Opacity ${Math.round(cur().a*100)}%`)};
+const bump=(key,n)=>{const o=cur();if(!PROPS[kind()].includes(key))return;live(key,key=='w'?Math.max(2,Math.min(24,o.w+n)):Math.round(Math.max(.1,Math.min(1,o.a+n*.05))*100)/100);hud(key=='w'?`${label('w')} ${sizeOf(cur())}`:`Opacity ${Math.round(cur().a*100)}%`)};
+const sizeOf=o=>kind()=='text'?fs(o):kind()=='step'?rad(o)*2:o.w;
 const label=k=>k=='w'?(['text','step'].includes(kind())?'Size':'Width'):k;
 function cycle(key,list){if(!PROPS[kind()].includes(key))return;const i=(list.findIndex(q=>q[0]==cur()[key])+1)%list.length;apply(key,list[i][0]);hud(list[i][1])}
 function hud(t){const h=$('hud');h.innerHTML=stroke(cur(),46)+`<span>${t}</span>`;h.hidden=false;h.style.left=Math.max(6,Math.min(W-h.offsetWidth-6,mouse.x+16))+'px';h.style.top=Math.max(6,Math.min(H-h.offsetHeight-6,mouse.y+18))+'px';clearTimeout(hudTimer);hudTimer=setTimeout(()=>h.hidden=true,900)}
@@ -384,7 +386,7 @@ function fillPop(){
     e.innerHTML=row('Type','v',variants(k))+row('Line','d',LINES)+row('Fill','f',FILLS)+(P.includes('w')?`<label>${label('w')}<input type="range" id="p-w" min="2" max="24"><output id="o-w"></output></label>`:'')+`<label>Opacity<input type="range" id="p-a" min="10" max="100" step="5"><output id="o-a"></output></label>`;
     if($('p-w'))$('p-w').oninput=v=>live('w',+v.target.value);$('p-a').oninput=v=>live('a',v.target.value/100)}
   e.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',o[b.dataset.k]==b.dataset.v));
-  if($('p-w')){$('p-w').value=o.w;$('o-w').value=o.w}$('p-a').value=o.a*100;$('o-a').value=Math.round(o.a*100)+'%'}
+  if($('p-w')){$('p-w').value=o.w;$('o-w').value=Math.round(sizeOf(o))}$('p-a').value=o.a*100;$('o-a').value=Math.round(o.a*100)+'%'}
 function placePop(){const e=$('pop'),b=$('bar'),q=$('style');if(e.hidden)return;const y=b.offsetTop+b.offsetHeight+8;e.style.top=(y+e.offsetHeight<=H-6?y:Math.max(6,b.offsetTop-e.offsetHeight-8))+'px';e.style.left=Math.max(8,Math.min(W-e.offsetWidth-8,b.offsetLeft+q.offsetLeft+q.offsetWidth/2-e.offsetWidth/2))+'px'}
 function closePop(){$('pop').hidden=true;popFor='';$('style').setAttribute('aria-expanded',false)}
 function togglePop(){if(!$('pop').hidden||!PROPS[kind()])return closePop();$('pop').hidden=false;$('style').setAttribute('aria-expanded',true);fillPop();placePop()}
@@ -403,7 +405,7 @@ function styleItems(){
   return[{n:'Type',i:'<path d="M4 20L15 9"/><path d="M20 4l-2.500 8-5.500-5.500z" fill="currentColor"/>',off:!P.includes('v'),opts:P.includes('v')&&from('v',variants(k))},
    {n:'Line',i:LINES[1][2],off:!P.includes('d'),opts:from('d',LINES)},
    {n:'Opacity',i:'<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 010 16z" fill="currentColor"/>',off:!P.includes('a'),opts:from('a',[1,.75,.5,.25].map(v=>[v,v*100+'%','',word(v*100+'%')]))},
-   {n:label('w'),i:'<path d="M4 7h16" stroke-width="1.500"/><path d="M4 15h16" stroke-width="5"/>',off:!P.includes('w'),opts:from('w',[[3,'Hairline'],[5,'Thin'],[7,'Medium'],[11,'Thick'],[18,'Heavy']].map(([v,n])=>[v,n,`<path d="M4 12h16" stroke-width="${v*.62}"/>`]))},
+   {n:label('w'),i:k=='text'?'<path d="M2.500 19L8.500 5l6 14M4.800 14h7.400M15 19l3.200-7.500 3.300 7.500M16.200 16.500h4"/>':k=='step'?'<g fill="currentColor" stroke="none"><circle cx="5.500" cy="16" r="2.500"/><circle cx="16" cy="12" r="5.500"/></g>':'<path d="M4 7h16" stroke-width="1.500"/><path d="M4 15h16" stroke-width="5"/>',off:!P.includes('w'),opts:from('w',[[3,'Hairline','Tiny'],[5,'Thin','Small'],[7,'Medium','Medium'],[11,'Thick','Large'],[18,'Heavy','Huge']].map(([v,n,s])=>k=='text'?[v,s,'',`<text text-anchor="middle" dy="${(8+v)*.36}" fill="currentColor" stroke="none" font-weight="600" font-size="${8+v}">A</text>`]:k=='step'?[v,s,'',`<circle r="${4+v*.45}" fill="currentColor" stroke="none"/>`]:[v,n,`<path d="M4 12h16" stroke-width="${v*.62}"/>`]))},
    {n:'Delete',i:'<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/>',run:remove},
    {n:'Duplicate',i:'<rect x="4" y="4" width="11" height="11" rx="1.500"/><path d="M19 9v10H9"/>',run:duplicate},
    {n:'Color',i:'<path d="M12 3c4 5 6 7.500 6 11a6 6 0 01-12 0c0-3.500 2-6 6-11z" fill="currentColor"/>',off:!o.c,opts:from('c',COLORS.map(([n,c])=>[c,n,'',`<circle r="9" fill="${c}" stroke="#fff" stroke-width="1.500"/>`]))},

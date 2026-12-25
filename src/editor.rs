@@ -254,7 +254,7 @@ impl Editor {
         self.live(prop, self.get(prop) + n * step);
         let v = self.get(prop);
         self.show_hud(if prop == Prop::Width {
-            format!("{} {v}", self.width_name())
+            format!("{} {}", self.width_name(), self.kind().size(v).round())
         } else {
             format!("Opacity {:.0}%", v * 100.0)
         });

@@ -71,6 +71,15 @@ impl Tool {
             Pixelate | Crop | Select => false,
         }
     }
+    /// What a width means for this tool, in pixels at scale 1: the size of letters, how wide a
+    /// step is, or the width of a line.
+    pub fn size(self, width: f32) -> f32 {
+        match self {
+            Text => 13.0 + width * 1.7,
+            Step => 20.0 + width * 2.0,
+            _ => width,
+        }
+    }
     pub fn fills(self) -> &'static [&'static str] {
         match self {
             Shape => &["Outline", "Tinted", "Filled"],
@@ -183,10 +192,10 @@ impl Obj {
         self.style.width * k
     }
     pub fn font(&self, k: f32) -> f32 {
-        ((13.0 + self.style.width * 1.7) * k).round()
+        (Text.size(self.style.width) * k).round()
     }
     pub fn radius(&self, k: f32) -> f32 {
-        (10.0 + self.style.width) * k
+        Step.size(self.style.width) / 2.0 * k
     }
     /// The bare extent, without stroke width.
     pub fn bounds(&self, k: f32) -> R {

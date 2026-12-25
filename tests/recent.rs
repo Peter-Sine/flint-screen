@@ -49,7 +49,7 @@ fn keeps_the_newest_and_leaves_other_files_alone() {
     assert_eq!(left, 5, "only the thumbnails of what is left");
     let t = s.thumb(&gfx.wic, &l[0].name, p(200.0, 124.0)).unwrap();
     assert_eq!((t.w, t.h), (200, 65));
-    s.remove(&l[0].name);
+    s.delete(&l[0].name);
     s.flush();
     assert_eq!(s.list().len(), 4);
 }
@@ -86,4 +86,47 @@ fn pictures_and_annotations_come_back_exactly() {
     assert_eq!((w.source, w.doc.objs.len()), (picture(100, 50, 998), 0));
     std::fs::write(s.file(&a), "not a png").unwrap();
     assert!(s.image(&gfx.wic, &a).is_none() && s.list().is_empty());
+}
+
+#[test]
+fn deleted_ones_come_back_until_the_program_ends() {
+    let d = folder("undo");
+    let gfx = Gfx::new().unwrap();
+    let s = Store::new(d.clone(), 50);
+    let name = |i| format!("Flint 2026-12-25 1000{i:02}");
+    let work = Work {
+        source: picture(40, 30, 5),
+        doc: Doc {
+            crop: r(0.0, 0.0, 20.0, 10.0),
+            objs: vec![],
+        },
+        k: 1.0,
+    };
+    for i in 0..30 {
+        s.save(shot(&name(i), picture(20, 10, i), Some(work.clone())));
+    }
+    s.flush();
+    let before = s.list();
+    s.delete(&name(3));
+    s.delete(&name(7));
+    s.flush();
+    assert_eq!((s.list().len(), s.deleted()), (28, 2));
+    // A new one meanwhile does no harm
+    s.save(shot(&name(40), picture(20, 10, 1), None));
+    assert_eq!(s.restore(), Some(name(7)), "the last one first");
+    assert_eq!(s.restore(), Some(name(3)));
+    assert_eq!(s.restore(), None);
+    s.flush();
+    assert_eq!(s.list()[1..], before, "in their old places");
+    assert_eq!(s.image(&gfx.wic, &name(3)), Some(picture(20, 10, 3)));
+    assert_eq!(s.work(&gfx.wic, &name(3)), Some(work), "with annotations");
+    // There is a limit to what can be brought back, and nothing outlives the program
+    (0..25).for_each(|i| s.delete(&name(i)));
+    s.flush();
+    assert_eq!(s.deleted(), 20);
+    let kept = std::fs::read_dir(d.join("deleted")).unwrap().count();
+    assert_eq!(kept, 21, "20 pictures and the data folder");
+    drop(s);
+    assert!(!d.join("deleted").exists());
+    assert_eq!(Store::new(d, 50).list().len(), 6);
 }

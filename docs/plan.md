@@ -38,6 +38,9 @@
 - **Recent screenshots**: the shortcut pressed twice, or a click on the tray icon. It opens at the
   cursor, so right above the tray from the icon. Clicking one copies it. The last 50 are kept (`recent = 50` in `flint.ini`, 0 turns it off) in `recent` next
   to the program, not in Pictures, which may be synced to a cloud.
+- **Deleting** a recent screenshot asks nothing but can be undone, also after closing the panel.
+  The last 20 deleted ones wait in `recent\deleted` and are gone when Flint exits.
+- **Size** of text and steps is shown as letters, badges and real pixels, never as a line width.
 - **Annotations stay editable** in recent screenshots. For that the original is kept next to the
   finished picture, including what was pixelated.
 - **Losing focus while editing** closes the editor and shows the chip, which reopens it.

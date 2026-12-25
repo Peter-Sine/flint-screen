@@ -38,6 +38,9 @@ enum Look {
     Icon(Icon),
     Name,
     Stroke(f32),
+    /// A letter or badge this large.
+    Letter(f32),
+    Dot(f32),
     Color(u32),
 }
 
@@ -142,6 +145,10 @@ impl Editor {
             act: Some(a),
             opts: vec![],
         };
+        let names = match kind {
+            Tool::Text | Tool::Step => ["Tiny", "Small", "Medium", "Large", "Huge"],
+            _ => ["Hairline", "Thin", "Medium", "Thick", "Heavy"],
+        };
         vec![
             wedge(
                 "Type",
@@ -165,17 +172,22 @@ impl Editor {
             ),
             wedge(
                 self.width_name(),
-                icons::WIDTH,
+                match kind {
+                    Tool::Text => icons::LETTERS,
+                    Tool::Step => icons::DOTS,
+                    _ => icons::WIDTH,
+                },
                 Prop::Width,
-                [
-                    ("Hairline", 3.0),
-                    ("Thin", 5.0),
-                    ("Medium", 7.0),
-                    ("Thick", 11.0),
-                    ("Heavy", 18.0),
-                ]
-                .map(|(n, v)| (n, Look::Stroke(v), v))
-                .to_vec(),
+                (names.into_iter().zip([3.0, 5.0, 7.0, 11.0, 18.0]))
+                    .map(|(n, v)| {
+                        let look = match kind {
+                            Tool::Text => Look::Letter(8.0 + v),
+                            Tool::Step => Look::Dot(4.0 + v * 0.45),
+                            _ => Look::Stroke(v),
+                        };
+                        (n, look, v)
+                    })
+                    .collect(),
             ),
             act("Delete", icons::DELETE, Act::Delete),
             act("Duplicate", icons::DUPLICATE, Act::Duplicate),
@@ -359,6 +371,10 @@ impl Editor {
                         let line = [at - h, at + h];
                         cv.stroke(&line, false, w * 0.62 * k, SOLID, true, k, ink, 1.0);
                     }
+                    Look::Letter(size) => {
+                        cv.label("A", at, size * k, true, Align::Center, ink);
+                    }
+                    Look::Dot(size) => cv.dot(at, size * k, ink, 1.0),
                     Look::Color(color) => {
                         cv.dot(at, 9.0 * k, color, 1.0);
                         cv.circle(at, 9.0 * k, 1.5 * k, 0xffffff, 1.0);

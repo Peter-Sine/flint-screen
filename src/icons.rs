@@ -101,8 +101,30 @@ pub const OPACITY: Icon = &[
     ("M12 4a8 8 0 0 1 0 16z", 1.0, 0.0, 0),
 ];
 pub const WIDTH: Icon = &[("M4 7h16", 0.0, 1.5, 0), ("M4 15h16", 0.0, 5.0, 0)];
+/// Size of letters.
+pub const LETTERS: Icon = &[(
+    "M2.5 19L8.5 5l6 14M4.8 14h7.4M15 19l3.2-7.5 3.3 7.5M16.2 16.5h4",
+    0.0,
+    S,
+    0,
+)];
+/// Size of step badges.
+pub const DOTS: Icon = &[(
+    "M8 16A2.5 2.5 0 1 1 3 16A2.5 2.5 0 1 1 8 16zM21.5 12A5.5 5.5 0 1 1 10.5 12A5.5 5.5 0 1 1 21.5 12z",
+    1.0,
+    0.0,
+    0,
+)];
 pub const DELETE: Icon = &[("M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13", 0.0, S, 0)];
 pub const DUPLICATE: Icon = &[("M4 4h11v11h-11zM19 9v10H9", 0.0, S, 0)];
+pub const EDIT: Icon = &[(
+    "M4 20l1-4.5L16.5 4l3.5 3.5L8.5 19zM14 6.5l3.5 3.5",
+    0.0,
+    S,
+    0,
+)];
+pub const OPEN: Icon = &[("M10 5H5v14h14v-5M14 4h6v6M20 4l-9 9", 0.0, S, 0)];
+pub const FOLDER: Icon = &[("M3.5 19V5.5h6l2 2.5h9v11z", 0.0, S, 0)];
 pub const COLOR: Icon = &[(
     "M12 3c4 5 6 7.5 6 11a6 6 0 0 1 -12 0c0-3.5 2-6 6-11z",
     1.0,

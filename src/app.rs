@@ -362,7 +362,8 @@ impl App {
         let at = pointer();
         let (screen, k) = capture::work_area_at(at);
         let key = self.active.unwrap_or(self.settings.hotkey).name();
-        let s = Shelf::new(&self.gfx, store.list(), screen, k, at, key);
+        let mut s = Shelf::new(&self.gfx, store.list(), screen, k, at, key);
+        s.deleted = store.deleted();
         let a = s.area;
         self.hide_chip();
         self.last = None;
@@ -438,8 +439,16 @@ impl App {
                 open_file(file);
             }
             (Act::Delete, Some(n)) => {
-                store.remove(&n);
+                store.delete(&n);
                 s.drop_selected();
+                s.deleted = store.deleted();
+            }
+            (Act::Undo, _) => {
+                if let Some(n) = store.restore() {
+                    store.flush();
+                    s.refill(store.list(), &n);
+                    s.deleted = store.deleted();
+                }
             }
             (Act::Copy, Some(n)) => {
                 let picture = store.image(&self.gfx.wic, &n);

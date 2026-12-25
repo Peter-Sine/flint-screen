@@ -2,7 +2,8 @@
 //!
 //! `recent\Flint 2026-12-25 143205.png` is the finished picture. `recent\data` has a thumbnail
 //! for each, and for annotated ones the picture without annotations plus the annotations, so
-//! they can still be changed. A thread of its own writes the files: a PNG takes longer than
+//! they can still be changed. Deleted ones wait in `recent\deleted` until the program ends, so
+//! they can be brought back. A thread of its own writes the files: a PNG takes longer than
 //! taking the screenshot.
 
 use crate::geom::*;
@@ -37,7 +38,11 @@ pub struct Shot {
 
 enum Job {
     Save(Box<Shot>),
-    Remove(String),
+    /// Put it with the deleted ones.
+    Delete(String),
+    Restore(String),
+    /// Gone for good.
+    Forget(String),
     /// Answer when everything before this is done.
     Flush(Sender<()>),
 }
@@ -55,7 +60,12 @@ pub struct Store {
     worker: Option<JoinHandle<()>>,
     /// Names given out, in case the file isn't there yet.
     given: RefCell<Vec<String>>,
+    /// Can be brought back, the last one first.
+    deleted: RefCell<Vec<String>>,
 }
+
+/// How many deleted ones can be brought back.
+const UNDO: usize = 20;
 
 pub fn now() -> SYSTEMTIME {
     unsafe { GetLocalTime() }
@@ -77,6 +87,8 @@ impl Store {
         let worker = std::thread::spawn(move || {
             let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
             let Ok(wic) = image::factory() else { return };
+            // Left behind if the program was stopped last time
+            erase(&at.join(DELETED));
             for job in rx {
                 match job {
                     Job::Save(s) => {
@@ -87,18 +99,22 @@ impl Store {
                             }
                         }
                     }
-                    Job::Remove(name) => remove(&at, &name),
+                    Job::Delete(name) => shift(&at, &at.join(DELETED), &name),
+                    Job::Restore(name) => shift(&at.join(DELETED), &at, &name),
+                    Job::Forget(name) => remove(&at.join(DELETED), &name),
                     Job::Flush(done) => {
                         let _ = done.send(());
                     }
                 }
             }
+            erase(&at.join(DELETED));
         });
         Store {
             dir,
             jobs: Some(tx),
             worker: Some(worker),
             given: RefCell::default(),
+            deleted: RefCell::default(),
         }
     }
 
@@ -133,8 +149,23 @@ impl Store {
     pub fn save(&self, shot: Shot) {
         self.send(Job::Save(Box::new(shot)));
     }
-    pub fn remove(&self, name: &str) {
-        self.send(Job::Remove(name.to_string()));
+    pub fn delete(&self, name: &str) {
+        let mut d = self.deleted.borrow_mut();
+        d.push(name.to_string());
+        self.send(Job::Delete(name.to_string()));
+        if d.len() > UNDO {
+            self.send(Job::Forget(d.remove(0)));
+        }
+    }
+    /// How many can be brought back.
+    pub fn deleted(&self) -> usize {
+        self.deleted.borrow().len()
+    }
+    /// Bring back the one deleted last.
+    pub fn restore(&self) -> Option<String> {
+        let name = self.deleted.borrow_mut().pop()?;
+        self.send(Job::Restore(name.clone()));
+        Some(name)
     }
     /// Wait until everything handed over so far is on disk.
     pub fn flush(&self) {
@@ -202,12 +233,17 @@ impl Drop for Store {
 
 /// Delete every screenshot in `dir`, and the folder if nothing else is in it.
 pub fn erase(dir: &Path) {
+    if dir.join(DELETED).exists() {
+        erase(&dir.join(DELETED));
+    }
     names(dir).iter().for_each(|n| remove(dir, n));
     let _ = std::fs::remove_dir(dir.join("data"));
     let _ = std::fs::remove_dir(dir);
 }
 
 // ---------- files ----------
+
+const DELETED: &str = "deleted";
 
 fn data(dir: &Path, name: &str, ending: &str) -> PathBuf {
     dir.join("data").join(format!("{name}.{ending}"))
@@ -269,6 +305,18 @@ fn remove(dir: &Path, name: &str) {
         for ending in ["thumb.png", "source.png", "txt"] {
             let _ = std::fs::remove_file(data(dir, name, ending));
         }
+    }
+}
+
+/// Move everything that belongs to a screenshot. The picture itself comes last, so what is
+/// listed is complete.
+fn shift(from: &Path, to: &Path, name: &str) {
+    if is_ours(name) && std::fs::create_dir_all(to.join("data")).is_ok() {
+        for ending in ["thumb.png", "source.png", "txt"] {
+            let _ = std::fs::rename(data(from, name, ending), data(to, name, ending));
+        }
+        let file = format!("{name}.png");
+        let _ = std::fs::rename(from.join(&file), to.join(&file));
     }
 }
 

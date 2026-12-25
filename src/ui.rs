@@ -483,8 +483,11 @@ impl Editor {
     }
 
     /// A short line in the current style.
-    fn sample(&self, cv: &Canvas, b: R) {
+    fn sample(&self, cv: &mut Canvas, b: R) {
         let (k, s) = (self.k, self.style());
+        if matches!(self.kind(), Tool::Text | Tool::Step) {
+            return self.small_sample(cv, b);
+        }
         let has = |q| self.kind().has(q);
         let w = if has(Prop::Width) { s.width } else { 16.0 };
         let w = (w * 0.62).clamp(2.0, 14.0) * k;
@@ -498,7 +501,24 @@ impl Editor {
         cv.stroke(&pts, false, w, line, true, dash, s.color, a);
     }
 
-    fn paint_bar(&self, cv: &Canvas) {
+    /// The real thing, smaller: letters for text and a badge for steps.
+    fn small_sample(&self, cv: &mut Canvas, b: R) {
+        let (tool, mut style) = (self.kind(), self.style());
+        // The largest ones would not fit
+        style.width = style.width.min(11.0);
+        let geo = Geo::At(b.center());
+        let mut o = Obj { tool, style, geo };
+        let mut k = self.k * 0.5;
+        if tool == Tool::Text {
+            k = self.k * 0.55;
+            let size = self.gfx.measure("Aa", o.font(k), true);
+            let at = (b.center() - size * 0.5).round();
+            o.geo = Geo::Text(at, "Aa".into(), size);
+        }
+        paint::object(cv, &self.frame, &o, 1, k);
+    }
+
+    fn paint_bar(&self, cv: &mut Canvas) {
         let k = self.k;
         cv.panel(self.bar(), 12.0 * k, k);
         for (id, b) in self.bar_buttons() {
@@ -588,7 +608,7 @@ impl Editor {
                 Btn::Slider(prop) => {
                     let v = self.get(prop);
                     let (t, s) = if prop == Prop::Width {
-                        ((v - 2.0) / 22.0, format!("{v}"))
+                        ((v - 2.0) / 22.0, format!("{}", self.kind().size(v).round()))
                     } else {
                         ((v - 0.1) / 0.9, format!("{:.0}%", v * 100.0))
                     };

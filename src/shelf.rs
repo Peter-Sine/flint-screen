@@ -4,7 +4,7 @@
 use crate::canvas::*;
 use crate::editor::{Mods, vk};
 use crate::geom::*;
-use crate::icons;
+use crate::icons::{self, Icon};
 use crate::image::Image;
 use crate::model::INK;
 use crate::recent::{Entry, Store};
@@ -20,6 +20,10 @@ const HEAD: f32 = 48.0;
 const GAP: f32 = 8.0;
 const CARD: P = p(208.0, 166.0);
 const THUMB: P = p(200.0, 124.0);
+/// Text on the buttons, as large as the size under a thumbnail.
+const SMALL: f32 = 13.0;
+const ICON: f32 = 15.0;
+const UNDO: &str = "Undo delete";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
@@ -27,6 +31,7 @@ pub enum Act {
     Edit,
     Open,
     Delete,
+    Undo,
     Folder,
     Close,
 }
@@ -43,6 +48,10 @@ pub struct Shelf {
     /// Loaded when first shown.
     thumbs: Vec<Option<Image>>,
     pub sel: usize,
+    /// How many deleted ones can be brought back.
+    pub deleted: usize,
+    /// Rows that fit.
+    shown: usize,
     /// First visible row.
     top: usize,
     hot: Option<Act>,
@@ -62,7 +71,8 @@ impl Shelf {
         pointer: P,
         hotkey: String,
     ) -> Shelf {
-        let rows = entries.len().div_ceil(COLUMNS).clamp(1, ROWS) as f32;
+        let shown = entries.len().div_ceil(COLUMNS).clamp(1, ROWS);
+        let rows = shown as f32;
         let columns = COLUMNS as f32;
         let w = PAD * 2.0 + columns * CARD.x + (columns - 1.0) * GAP;
         let h = HEAD + rows * CARD.y + (rows - 1.0) * GAP + PAD;
@@ -83,6 +93,8 @@ impl Shelf {
             thumbs: vec![None; entries.len()],
             entries,
             sel: 0,
+            deleted: 0,
+            shown,
             top: 0,
             hot: None,
             copied: None,
@@ -108,6 +120,15 @@ impl Shelf {
         }
     }
 
+    /// Show this list instead, with `name` selected.
+    pub fn refill(&mut self, entries: Vec<Entry>, name: &str) {
+        self.thumbs = vec![None; entries.len()];
+        self.entries = entries;
+        let at = self.entries.iter().position(|e| e.name == name);
+        self.select(at.unwrap_or(0));
+        self.hot = None;
+    }
+
     // ---------- layout ----------
 
     fn rows(&self) -> usize {
@@ -115,7 +136,7 @@ impl Shelf {
     }
     fn visible(&self) -> std::ops::Range<usize> {
         let first = self.top * COLUMNS;
-        first..(first + ROWS * COLUMNS).min(self.entries.len())
+        first..(first + self.shown * COLUMNS).min(self.entries.len())
     }
     fn card(&self, i: usize) -> R {
         let (x, y) = ((i % COLUMNS) as f32, (i / COLUMNS) as f32 - self.top as f32);
@@ -130,25 +151,32 @@ impl Shelf {
     }
     fn folder_button(&self) -> R {
         let (k, a) = (self.k, self.area);
-        let w = self.gfx.measure("Open folder", 14.0 * k, false).x + 24.0 * k;
+        let w = self.gfx.measure("Open folder", SMALL * k, false).x + (ICON + 21.0) * k;
         r(a.right() - PAD * k - w, a.y + 8.0 * k, w, 32.0 * k)
     }
+    /// Left of the folder, as long as there is something to bring back.
+    fn undo_button(&self) -> Option<R> {
+        let (k, b) = (self.k, self.folder_button());
+        let w = self.gfx.measure(UNDO, SMALL * k, false).x + (ICON + 21.0) * k;
+        (self.deleted > 0).then(|| r(b.x - w - 4.0 * k, b.y, w, b.h))
+    }
     /// The buttons on the selected card.
-    fn buttons(&self) -> Vec<(Act, &'static str, R)> {
+    fn buttons(&self) -> Vec<(Act, Icon, &'static str, R)> {
         let (k, c) = (self.k, self.card(self.sel));
         let (y, h) = (c.bottom() - 35.0 * k, 30.0 * k);
         let mut x = c.x + 4.0 * k;
         let mut out = vec![];
-        for (act, name) in [
-            (Act::Copy, "Copy"),
-            (Act::Edit, "Edit"),
-            (Act::Open, "Open"),
+        for (act, icon, name) in [
+            (Act::Copy, icons::DUPLICATE, "Copy"),
+            (Act::Edit, icons::EDIT, "Edit"),
+            (Act::Open, icons::OPEN, "Open"),
         ] {
-            let w = self.gfx.measure(name, 14.0 * k, true).x + 18.0 * k;
-            out.push((act, name, r(x, y, w, h)));
-            x += w + 2.0 * k;
+            let w = self.gfx.measure(name, SMALL * k, false).x + (ICON + 14.0) * k;
+            out.push((act, icon, name, r(x, y, w, h)));
+            x += w;
         }
-        out.push((Act::Delete, "", r(c.right() - 34.0 * k, y, 30.0 * k, h)));
+        let bin = r(c.right() - 32.0 * k, y, 28.0 * k, h);
+        out.push((Act::Delete, icons::DELETE, "", bin));
         out
     }
 
@@ -157,7 +185,7 @@ impl Shelf {
     fn select(&mut self, i: usize) {
         self.sel = i;
         let row = i / COLUMNS;
-        self.top = self.top.clamp((row + 1).saturating_sub(ROWS), row);
+        self.top = self.top.clamp((row + 1).saturating_sub(self.shown), row);
     }
 
     pub fn moved(&mut self, q: P) {
@@ -170,12 +198,15 @@ impl Shelf {
         if self.folder_button().has(q) {
             return Some(Act::Folder);
         }
+        if self.undo_button().is_some_and(|b| b.has(q)) {
+            return Some(Act::Undo);
+        }
         if self.is_empty() || !self.card(self.sel).has(q) {
             return None;
         }
         let b = self.buttons();
         // Anywhere else on the card copies
-        Some(b.iter().find(|b| b.2.has(q)).map_or(Act::Copy, |b| b.0))
+        Some(b.iter().find(|b| b.3.has(q)).map_or(Act::Copy, |b| b.0))
     }
     pub fn press(&mut self, q: P) -> Option<Act> {
         self.moved(q);
@@ -184,7 +215,7 @@ impl Shelf {
 
     /// `notches` up (positive) or down.
     pub fn wheel(&mut self, notches: f32, q: P) {
-        let last = self.rows().saturating_sub(ROWS) as f32;
+        let last = self.rows().saturating_sub(self.shown) as f32;
         self.top = (self.top as f32 - notches).round().clamp(0.0, last) as usize;
         self.moved(q);
         // Keep the selection in view when the pointer is between cards
@@ -199,6 +230,9 @@ impl Shelf {
         let last = self.entries.len().saturating_sub(1);
         let to = match key {
             vk::ESC => return Some(Act::Close),
+            _ if m.ctrl && key == u16::from(b'Z') => {
+                return (self.deleted > 0).then_some(Act::Undo);
+            }
             _ if self.is_empty() => return None,
             vk::LEFT => self.sel.saturating_sub(1),
             vk::RIGHT => self.sel + 1,
@@ -224,8 +258,9 @@ impl Shelf {
     // ---------- painting ----------
 
     /// Changes whenever the panel has to be drawn again.
-    pub fn state(&self) -> (usize, usize, usize, Option<Act>, Option<usize>) {
-        (self.len(), self.sel, self.top, self.hot, self.copied)
+    pub fn state(&self) -> impl PartialEq + use<> {
+        let look = (self.sel, self.top, self.hot, self.copied);
+        (self.len(), self.deleted, look)
     }
 
     /// Read the thumbnails about to be shown.
@@ -256,28 +291,36 @@ impl Shelf {
             if self.hot == Some(Act::Folder) {
                 cv.round(b, 8.0 * k, SOFT, 1.0);
             }
-            cv.label(
-                "Open folder",
-                b.center(),
-                14.0 * k,
-                false,
-                Align::Center,
-                INK,
-            );
+            self.button(cv, icons::FOLDER, "Open folder", b, INK);
+            if let Some(b) = self.undo_button() {
+                // Tinted, to be found right after a slip
+                let hot = self.hot == Some(Act::Undo);
+                cv.round(b, 8.0 * k, if hot { 0xffd98a } else { 0xffedc2 }, 1.0);
+                self.button(cv, icons::UNDO, UNDO, b, INK);
+            }
             if self.is_empty() {
                 let c = p(a.center().x, a.y + (HEAD + CARD.y / 2.0) * k - 12.0 * k);
-                let s = format!("No screenshots yet. Press {} to take one.", self.hotkey);
+                let s = if self.deleted > 0 {
+                    "Nothing left. Ctrl+Z brings back the last one deleted.".into()
+                } else {
+                    format!("No screenshots yet. Press {} to take one.", self.hotkey)
+                };
                 cv.label(&s, c, 15.0 * k, false, Align::Center, MUTE);
             }
             for i in self.visible() {
                 self.paint_card(cv, i);
             }
-            if self.rows() > ROWS {
+            if self.rows() > self.shown {
                 let track = (a.bottom() - PAD * k) - (a.y + HEAD * k);
                 let part = track / self.rows() as f32;
                 let x = a.right() - 8.0 * k;
                 let y = a.y + HEAD * k + part * self.top as f32;
-                cv.round(r(x, y, 4.0 * k, part * ROWS as f32), 2.0 * k, 0xa9b7b3, 1.0);
+                cv.round(
+                    r(x, y, 4.0 * k, part * self.shown as f32),
+                    2.0 * k,
+                    0xa9b7b3,
+                    1.0,
+                );
             }
         });
     }
@@ -323,15 +366,25 @@ impl Shelf {
             cv.label(&s, at, 13.0 * k, false, Align::Right, MUTE);
             return;
         }
-        for (act, name, b) in self.buttons() {
+        for (act, icon, name, b) in self.buttons() {
             if self.hot == Some(act) {
                 cv.round(b, 7.0 * k, 0x3a504b, 1.0);
             }
-            if act == Act::Delete {
-                icons::draw(cv, icons::DELETE, b.center(), 0.75 * k, 0xffffff, 1.0);
-            } else {
-                cv.label(name, b.center(), 14.0 * k, true, Align::Center, 0xffffff);
-            }
+            self.button(cv, icon, name, b, 0xffffff);
         }
+    }
+
+    /// An icon and a word next to it.
+    fn button(&self, cv: &Canvas, icon: Icon, name: &str, b: R, c: u32) {
+        let (k, mid) = (self.k, b.center());
+        let (side, gap) = (ICON * k, 4.0 * k);
+        let mut x = mid.x;
+        if !name.is_empty() {
+            let text = self.gfx.measure(name, SMALL * k, false).x;
+            x -= (gap + text) / 2.0;
+            let at = p(x + side / 2.0 + gap, mid.y);
+            cv.label(name, at, SMALL * k, false, Align::Left, c);
+        }
+        icons::draw(cv, icon, p(x, mid.y), side / 24.0, c, 1.0);
     }
 }

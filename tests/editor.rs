@@ -383,3 +383,24 @@ fn text_can_get_a_box_from_the_ring_and_keys() {
     key(&mut e, 'F');
     assert_eq!(e.doc.objs[0].style.fill, 0);
 }
+
+#[test]
+fn size_is_shown_as_what_it_means() {
+    let mut e = editor();
+    e.char(']');
+    assert_eq!(e.hud.as_deref(), Some("Width 8"));
+    // Letters: the real size in pixels, not the width of a line
+    key(&mut e, 'T');
+    e.char(']');
+    let mut o = Obj {
+        tool: Tool::Text,
+        style: *e.styles.get(Tool::Text),
+        geo: Geo::At(P::default()),
+    };
+    assert_eq!(e.hud, Some(format!("Size {}", o.font(1.0))));
+    key(&mut e, 'N');
+    e.char(']');
+    o.tool = Tool::Step;
+    o.style = *e.styles.get(Tool::Step);
+    assert_eq!(e.hud, Some(format!("Size {}", o.bounds(1.0).w)));
+}

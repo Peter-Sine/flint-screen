@@ -129,6 +129,7 @@ fn render() {
             "PrtSc".into(),
         );
         s.key(vk::RIGHT, NONE);
+        s.deleted = usize::from(n > 0);
         s.load(&store);
         let mut cv = Canvas::new(&gfx, s.area).unwrap();
         s.paint(&mut cv);
@@ -160,4 +161,34 @@ fn opens_at_the_pointer_and_stays_on_the_screen() {
     let q = p(-1500.0, 200.0);
     let mut s = Shelf::new(&gfx, entries(30), screen, 1.0, q, "PrtSc".into());
     assert_eq!((s.press(q), s.sel), (Some(Act::Copy), 0));
+}
+
+#[test]
+fn undo_is_offered_only_after_deleting() {
+    let ctrl = Mods {
+        shift: false,
+        ctrl: true,
+    };
+    let mut s = shelf(5);
+    let find = |s: &mut Shelf| {
+        let x = (0..s.area.w as i32).map(|x| p(s.area.x + x as f32, s.area.y + 24.0));
+        x.collect::<Vec<_>>()
+            .into_iter()
+            .find(|q| s.press(*q) == Some(Act::Undo))
+    };
+    assert_eq!((find(&mut s), s.key(b'Z'.into(), ctrl)), (None, None));
+    let before = s.state();
+    s.deleted = 1;
+    assert!(s.state() != before, "has to be painted");
+    assert!(find(&mut s).is_some());
+    assert_eq!(s.key(b'Z'.into(), ctrl), Some(Act::Undo));
+    // Opened with one row, then many come back: the last can still be reached
+    let mut s = shelf(1);
+    let all = entries(30);
+    let last = all[29].name.clone();
+    s.refill(all, &last);
+    assert_eq!(s.name(), Some(last.as_str()));
+    let q = p(s.area.x + 60.0, s.area.y + 100.0);
+    s.moved(q);
+    assert_eq!(s.sel, 28, "its row is the one shown");
 }

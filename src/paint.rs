@@ -63,7 +63,7 @@ fn on(c: u32) -> u32 {
     if c == YELLOW { INK } else { 0xffffff }
 }
 
-fn object(cv: &mut Canvas, frame: &Frame, o: &Obj, step: usize, k: f32) {
+pub fn object(cv: &mut Canvas, frame: &Frame, o: &Obj, step: usize, k: f32) {
     let (st, c, w) = (o.style, o.style.color, o.px(k));
     let area = o.painted(k);
     match (&o.geo, o.tool) {
