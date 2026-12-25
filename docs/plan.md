@@ -34,6 +34,7 @@
   marks, on yellow so it shows on light and dark taskbars.
 - **Installer**: Flint itself, named `Flint Setup.exe`. Installs for the current user, without an
   administrator, in `%LOCALAPPDATA%\Programs\Flint`. An update replaces only the program.
+- **Loupe**: 4 times, 31 pixels wide. At 8 times it lost the surroundings and jumped about.
 - **Recent screenshots**: the shortcut pressed twice, or a click on the tray icon. It opens at the
   cursor, so right above the tray from the icon. Clicking one copies it. The last 50 are kept (`recent = 50` in `flint.ini`, 0 turns it off) in `recent` next
   to the program, not in Pictures, which may be synced to a cloud.

@@ -6,8 +6,10 @@ use crate::model::INK;
 use crate::paint;
 use std::rc::Rc;
 
-const CELLS: f32 = 15.0;
-const CELL: f32 = 8.0;
+/// The loupe shows this many screen pixels each way from the pointer, this many times larger.
+const REACH: f32 = 15.0;
+const CELLS: f32 = 2.0 * REACH + 1.0;
+const CELL: f32 = 4.0;
 
 pub struct Select {
     pub frame: Rc<Frame>,
@@ -131,33 +133,37 @@ impl Select {
         });
     }
 
-    fn paint_loupe(&self, cv: &Canvas, l: R, area: R) {
+    fn paint_loupe(&self, cv: &mut Canvas, l: R, area: R) {
         let (k, f) = (self.k, &self.frame);
         cv.panel(l, 9.0 * k, k);
         let cell = CELL * k;
-        let o = p(l.x + 3.0 * k, l.y + 3.0 * k);
-        let mid = self.mouse - f.origin;
-        for j in 0..CELLS as i32 {
-            for i in 0..CELLS as i32 {
-                let (x, y) = (mid.x as i32 + i - 7, mid.y as i32 + j - 7);
+        let o = p(l.x + 3.0 * k, l.y + 3.0 * k).round();
+        let first = self.mouse - f.origin - p(REACH, REACH);
+        let (left, top) = (first.x as i32, first.y as i32);
+        let side = (CELLS * cell).round();
+        // Written straight into the picture: drawing a thousand squares would be slow
+        let from = p(o.x - cv.rect().x, o.y - cv.rect().y);
+        cv.rows(r(o.x, o.y, side, side), |x, y, row| {
+            let at = |v: usize, from: f32| ((v as f32 - from + 0.5) / cell) as i32;
+            let y = top + at(y, from.y);
+            for (i, q) in row.iter_mut().enumerate() {
+                let x = left + at(x + i, from.x);
                 let inside = x >= 0 && y >= 0 && x < f.w as i32 && y < f.h as i32;
                 let c = if inside {
-                    f.px[y as usize * f.w + x as usize] & 0xffffff
+                    f.px[y as usize * f.w + x as usize]
                 } else {
                     INK
                 };
-                // Whole pixels, or the cells would show seams
-                let a = (o + p(i as f32, j as f32) * cell).round();
-                let z = (o + p(i as f32 + 1.0, j as f32 + 1.0) * cell).round();
-                cv.fill(R::span(a, z), c, 1.0);
+                *q = 0xff000000 | c;
             }
-        }
+        });
+        // Around the pixel under the pointer, not over it
         let c = R::span(
-            (o + p(7.0, 7.0) * cell).round(),
-            (o + p(8.0, 8.0) * cell).round(),
+            (o + p(REACH, REACH) * cell).round(),
+            (o + p(REACH + 1.0, REACH + 1.0) * cell).round(),
         );
-        cv.frame(c.grow(0.5), 1.0, 0xffffff, 1.0);
-        cv.frame(c.grow(-0.5), 1.0, INK, 1.0);
+        cv.frame(c.grow(1.5), 1.0, 0xffffff, 1.0);
+        cv.frame(c.grow(0.5), 1.0, INK, 1.0);
         let s = if self.dragging() {
             format!("{} × {}", area.w, area.h)
         } else {
