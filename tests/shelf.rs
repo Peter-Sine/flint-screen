@@ -1,0 +1,163 @@
+use flint::canvas::*;
+use flint::editor::{Mods, vk};
+use flint::geom::*;
+use flint::image::Image;
+use flint::recent::*;
+use flint::shelf::*;
+use std::path::PathBuf;
+
+const NONE: Mods = Mods {
+    shift: false,
+    ctrl: false,
+};
+
+fn entries(n: usize) -> Vec<Entry> {
+    (0..n)
+        .map(|i| Entry {
+            name: format!("Flint 2026-12-25 1000{:02}", 99 - i),
+            when: ["14:32", "Yesterday 09:05", "23 Dec 14:32"][i % 3].into(),
+            size: (1200 + i as u32, 800),
+        })
+        .collect()
+}
+fn shelf(n: usize) -> Shelf {
+    let screen = r(0.0, 0.0, 1920.0, 1080.0);
+    let gfx = Gfx::new().unwrap();
+    Shelf::new(
+        &gfx,
+        entries(n),
+        screen,
+        1.0,
+        screen.center(),
+        "PrtSc".into(),
+    )
+}
+
+#[test]
+fn keys_reach_every_screenshot() {
+    let mut s = shelf(50);
+    assert_eq!(
+        s.key(vk::ENTER, NONE),
+        Some(Act::Copy),
+        "the newest is ready"
+    );
+    for _ in 0..60 {
+        s.key(vk::RIGHT, NONE);
+    }
+    assert_eq!(s.sel, 49);
+    s.key(vk::UP, NONE);
+    assert_eq!(s.sel, 45);
+    // Down into a shorter last row lands on its end
+    s.key(vk::LEFT, NONE);
+    s.key(vk::RIGHT, NONE);
+    s.key(vk::HOME, NONE);
+    for _ in 0..3 {
+        s.key(vk::RIGHT, NONE);
+    }
+    for _ in 0..20 {
+        s.key(vk::DOWN, NONE);
+    }
+    assert_eq!(s.sel, 49);
+    assert_eq!(s.key(b'E'.into(), NONE), Some(Act::Edit));
+    assert_eq!(s.key(vk::ESC, NONE), Some(Act::Close));
+}
+
+#[test]
+fn pointer_wheel_and_delete() {
+    let mut s = shelf(30);
+    let first = p(s.area.x + 60.0, s.area.y + 100.0);
+    assert_eq!(s.press(first), Some(Act::Copy));
+    s.wheel(-2.0, first);
+    assert_eq!(s.sel, 8);
+    s.wheel(-99.0, first);
+    s.wheel(99.0, p(0.0, 0.0));
+    assert!(s.sel < 12);
+    assert_eq!(s.press(p(s.area.x + 2.0, s.area.y + 2.0)), None);
+    for left in (0..30).rev() {
+        s.key(vk::END, NONE);
+        s.drop_selected();
+        assert_eq!(s.len(), left);
+    }
+    // Empty: nothing to act on, and nothing breaks
+    s.drop_selected();
+    s.wheel(1.0, first);
+    assert_eq!((s.key(vk::ENTER, NONE), s.press(first)), (None, None));
+    assert!(s.name().is_none());
+}
+
+#[test]
+fn render() {
+    let gfx = Gfx::new().unwrap();
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("shelf");
+    let _ = std::fs::remove_dir_all(&dir);
+    let store = Store::new(dir, 50);
+    let list = entries(30);
+    for (i, e) in list.iter().enumerate() {
+        let (w, h) = [(1200, 800), (300, 900), (1600, 200), (90, 40)][i % 4];
+        let b = r(0.0, 0.0, w as f32, h as f32);
+        let mut cv = Canvas::new(&gfx, b).unwrap();
+        cv.draw(b, |cv| {
+            cv.fill(b, [0xffffff, 0x35605f, 0xfff3b0][i % 3], 1.0);
+            cv.text(
+                "Text",
+                p(20.0, 5.0),
+                h as f32 / 5.0,
+                true,
+                Align::Left,
+                0x1769e0,
+                1.0,
+            );
+        });
+        let image: Image = cv.image();
+        store.save(Shot {
+            name: e.name.clone(),
+            image,
+            work: None,
+            thumb: thumb_size(1.0),
+        });
+    }
+    store.flush();
+    std::fs::create_dir_all("shots").unwrap();
+    for (n, file) in [(30, "10-recent"), (0, "11-recent-empty")] {
+        let screen = r(0.0, 0.0, 1920.0, 1080.0);
+        let mut s = Shelf::new(
+            &gfx,
+            entries(n),
+            screen,
+            1.0,
+            screen.center(),
+            "PrtSc".into(),
+        );
+        s.key(vk::RIGHT, NONE);
+        s.load(&store);
+        let mut cv = Canvas::new(&gfx, s.area).unwrap();
+        s.paint(&mut cv);
+        cv.save_png(&format!("shots/{file}.png")).unwrap();
+    }
+}
+
+#[test]
+fn opens_at_the_pointer_and_stays_on_the_screen() {
+    let gfx = Gfx::new().unwrap();
+    // A second monitor to the left, with its taskbar already taken off
+    let screen = r(-1920.0, 0.0, 1920.0, 1032.0);
+    for k in [1.0, 1.5, 3.0] {
+        for n in [0, 1, 5, 50] {
+            let open = |q| Shelf::new(&gfx, entries(n), screen, k, q, "PrtSc".into());
+            for x in [-1920.0, -1500.0, -900.0, -200.0, -1.0] {
+                for y in [0.0, 300.0, 700.0, 1060.0] {
+                    let a = open(p(x, y)).area;
+                    assert_eq!(a.meet(screen), a, "scale {k}, {n} shots, pointer {x} {y}");
+                }
+            }
+            // Clicking the tray, on the taskbar in the corner: right above it
+            let a = open(p(-150.0, 1060.0)).area;
+            assert!(screen.right() - a.right() <= 8.0 * k + 1.0);
+            assert!(screen.bottom() - a.bottom() <= 8.0 * k + 1.0);
+        }
+    }
+    // With room, a click without moving copies the newest
+    let q = p(-1500.0, 200.0);
+    let mut s = Shelf::new(&gfx, entries(30), screen, 1.0, q, "PrtSc".into());
+    assert_eq!((s.press(q), s.sel), (Some(Act::Copy), 0));
+}

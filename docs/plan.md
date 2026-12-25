@@ -1,0 +1,37 @@
+# Plan
+
+## Done
+
+- [x] Mockup agreed: compact toolbar, in-place editing, radial menu, few curve handles
+- [x] Capture with Desktop Duplication, GDI as fallback
+- [x] Choose a window or an area, with loupe; straight to the clipboard
+- [x] "Copied" chip, second PrtSc or a click opens the editor
+- [x] Editor: arrows, curves, shapes, highlight, text, steps, pixelate, crop, styles, undo
+- [x] Radial menu, keyboard shortcuts, PNG to Pictures\Screenshots
+- [x] Text on a light box or a box in its color
+- [x] Recent screenshots: copy, edit, open, delete
+- [x] Tray icon, choosing the shortcut, start with Windows, one instance
+
+## Left
+
+- [ ] Daily use for a while; collect annoyances here
+- [ ] Try two monitors with different scales
+- [ ] Program icon for flint.exe
+
+## Decisions
+
+- **GPU copy over GDI** (2026-12-25): about 15 ms against 30, and identical pixels. It costs
+  roughly 20 MB of memory while idle, for the graphics driver: 28 MB in all, 35 after use,
+  where the original aim was under 20.
+- **Software drawing**: Direct2D draws into plain memory, so there is no graphics card to pick on
+  laptops with two.
+- **24-bit bitmap on the clipboard**: every program can paste it. No PNG format next to it.
+- **Unsigned program**, PrtSc can be reassigned: both fine for the user.
+- **PrtSc in use by another program**: Flint starts with a free stand-in, says which one, and
+  switches to PrtSc within 3 seconds of it becoming free.
+- **Recent screenshots**: the shortcut pressed twice, or a click on the tray icon. It opens at the
+  cursor, so right above the tray from the icon. Clicking one copies it. The last 50 are kept (`recent = 50` in `flint.ini`, 0 turns it off) in `recent` next
+  to the program, not in Pictures, which may be synced to a cloud.
+- **Annotations stay editable** in recent screenshots. For that the original is kept next to the
+  finished picture, including what was pixelated.
+- **Losing focus while editing** closes the editor and shows the chip, which reopens it.
