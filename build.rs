@@ -37,6 +37,11 @@ fn main() {
     let out = Path::new(&env::var("OUT_DIR").expect("OUT_DIR")).join("icon.res");
     fs::write(&out, res).expect("icon.res");
     println!("cargo:rustc-link-arg-bins={}", out.display());
+    // Only a copy that looks for updates needs these; the others don't even load them
+    println!("cargo:rustc-link-arg-bins=delayimp.lib");
+    for dll in ["winhttp.dll", "bcrypt.dll"] {
+        println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{dll}");
+    }
 }
 
 fn add(res: &mut Vec<u8>, kind: u16, id: u16, data: &[u8]) {

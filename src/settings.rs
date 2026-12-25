@@ -2,6 +2,7 @@
 
 use crate::lang::{Lang, Texts};
 use crate::model::*;
+use crate::update::Version;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,6 +49,10 @@ pub struct Settings {
     pub recent: usize,
     /// The chosen language, or none to follow Windows.
     pub lang: Option<Lang>,
+    /// Look for a new version once a day.
+    pub updates: bool,
+    /// The version there was a message about already.
+    pub offered: Option<Version>,
 }
 
 impl Default for Settings {
@@ -60,6 +65,8 @@ impl Default for Settings {
             styles: Styles::default(),
             recent: 50,
             lang: None,
+            updates: true,
+            offered: None,
         }
     }
 }
@@ -90,12 +97,16 @@ impl Settings {
 
     fn text(&self) -> String {
         let mut s = format!(
-            "hotkey = {} {}\nrecent = {}\nlanguage = {}\n",
+            "hotkey = {} {}\nrecent = {}\nlanguage = {}\nupdates = {}\n",
             self.hotkey.mods,
             self.hotkey.key,
             self.recent,
-            self.lang.map_or("windows", Lang::code)
+            self.lang.map_or("windows", Lang::code),
+            if self.updates { "on" } else { "off" },
         );
+        if let Some(v) = self.offered {
+            s += &format!("offered = {v}\n");
+        }
         for t in TOOLS.into_iter().filter(|t| t.has(Prop::Color)) {
             let q = self.styles.get(t);
             s += &format!(
@@ -133,6 +144,10 @@ impl Settings {
                 }
             } else if name.trim() == "language" {
                 out.lang = v.first().and_then(|s| Lang::from_code(s));
+            } else if name.trim() == "updates" {
+                out.updates = v.first() != Some(&"off");
+            } else if name.trim() == "offered" {
+                out.offered = v.first().and_then(|s| Version::parse(s));
             } else if let Some(t) = TOOLS.into_iter().find(|t| t.id() == name.trim()) {
                 let color = v.get(5).and_then(|s| u32::from_str_radix(s, 16).ok());
                 let (Some(kind), Some(line), Some(fill)) = (num(0), num(1), num(2)) else {
@@ -168,6 +183,8 @@ mod tests {
             hotkey: Hotkey { mods: 6, key: 0x53 },
             recent: 7,
             lang: Some(Lang::Russian),
+            updates: false,
+            offered: Version::parse("0.6.0"),
             ..Settings::default()
         };
         s.styles.get_mut(Tool::Shape).kind = 4;
@@ -175,6 +192,8 @@ mod tests {
         let t = Settings::parse(&s.text());
         assert_eq!(t.text(), s.text());
         assert_eq!(t.lang, Some(Lang::Russian));
+        assert!(!t.updates && t.offered == s.offered && t.offered.is_some());
+        assert!(Settings::parse("").updates);
         assert_eq!(Settings::parse("language = windows").lang, None);
         assert_eq!(Settings::parse("language = xx").lang, None);
         let bad = "recent = -5\nrecent = many\nhotkey = 0 65\nArrow = 99 0 0 7 1 e5322d\nShape = x\nCurve = 1 1 0 NaN 1 e5322d\n==";

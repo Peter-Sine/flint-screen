@@ -2,7 +2,7 @@
 //! with "setup" in its file name installs itself. Everything is for the current user only, so
 //! no administrator is needed.
 //!
-//! `--quiet` asks nothing. `--apart` uses other names everywhere, for testing next to the
+//! `--quiet` asks nothing. `--update` doesn't either, but says when something goes wrong. `--apart` uses other names everywhere, for testing next to the
 //! installed one.
 
 use crate::app::{MAIN, wide};
@@ -47,13 +47,8 @@ pub fn run() -> bool {
         return false;
     }
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-    let name = if has_arg("--apart") {
-        "FlintScreen Test"
-    } else {
-        NAME
-    };
     let quiet = has_arg("--quiet");
-    let done = Place::new(name).and_then(|p| match remove {
+    let done = Place::new(own_name()).and_then(|p| match remove {
         true => p.uninstall(&exe, quiet),
         false => p.install(&exe, quiet),
     });
@@ -66,7 +61,20 @@ pub fn run() -> bool {
     true
 }
 
-fn say(s: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
+fn own_name() -> &'static str {
+    if has_arg("--apart") {
+        "FlintScreen Test"
+    } else {
+        NAME
+    }
+}
+/// Whether this very program is the installed one, not a copy somewhere else.
+pub fn is_installed() -> bool {
+    let place = Place::new(own_name());
+    place.is_ok_and(|p| std::env::current_exe().is_ok_and(|me| me == p.exe))
+}
+
+pub fn say(s: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
     let (s, title) = (wide(s), w!("FlintScreen"));
     unsafe { MessageBoxW(None, PCWSTR(s.as_ptr()), title, style | MB_SETFOREGROUND) }
 }
@@ -119,7 +127,8 @@ impl Place {
         } else {
             None
         };
-        if !quiet {
+        let update = has_arg("--update");
+        if !quiet && !update {
             let before = read(&self.key, "DisplayVersion").unwrap_or_default();
             let ask = if renamed {
                 (tx.renamed)(VERSION)
@@ -164,7 +173,8 @@ impl Place {
             old.retire(old_data.is_some_and(|d| d == old.dir));
         }
         let mut start = std::process::Command::new(&self.exe);
-        start.arg("--installed").current_dir(&self.dir);
+        let news = if update { "--updated" } else { "--installed" };
+        start.arg(news).current_dir(&self.dir);
         if self.name != NAME {
             start.arg("--apart");
         }
@@ -393,9 +403,10 @@ fn copy_data(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Virus scanners hold on to a new or just closed program for a moment.
+/// Virus scanners hold on to a new or just closed program for a moment, and a copy that looks for
+/// updates may take a few seconds to end.
 fn patiently(mut f: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
-    for _ in 0..20 {
+    for _ in 0..80 {
         if f().is_ok() {
             return Ok(());
         }

@@ -69,6 +69,18 @@ pub static TEXTS: Texts = Texts {
     tray: |key| format!("FlintScreen: {key} to capture"),
     tray_with_recent: |key| format!("FlintScreen: {key} to capture, {key} twice for recent ones"),
     ready: |key| format!("Ready. Press {key} to take a screenshot, twice for recent ones."),
+    update_to: |version| format!("Update to {version}"),
+    update_ready: |version| {
+        format!("FlintScreen {version} is available. Right-click this icon to update.")
+    },
+    updating: |version| format!("Updating to {version}…"),
+    updated: |version| format!("FlintScreen is now version {version}."),
+    up_to_date: |version| format!("FlintScreen {version} is the newest version."),
+    update_failed: "The update could not be downloaded, and nothing was changed. Check your \
+                    internet connection and try again.",
+    update_damaged: "The download arrived damaged, so it was not used, and nothing was changed. \
+                     Try again later.",
+    check_updates: "Check for updates daily",
     no_capture: "The screen could not be captured.",
     no_copy: "That screenshot could not be copied.",
     no_open: "That screenshot could not be opened.",

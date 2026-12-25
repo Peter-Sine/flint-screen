@@ -122,6 +122,16 @@ pub struct Texts {
     pub tray: One,
     pub tray_with_recent: One,
     pub ready: One,
+    /// The new version, here and below.
+    pub update_to: One,
+    pub update_ready: One,
+    pub updating: One,
+    pub updated: One,
+    /// The version it has.
+    pub up_to_date: One,
+    pub update_failed: &'static str,
+    pub update_damaged: &'static str,
+    pub check_updates: &'static str,
     pub no_capture: &'static str,
     pub no_copy: &'static str,
     pub no_open: &'static str,

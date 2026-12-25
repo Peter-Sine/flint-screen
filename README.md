@@ -11,7 +11,8 @@ area, and it is on the clipboard before you let go of the mouse. Every edit afte
   crop. Hold the right button for a ring with all tools and styles.
 - **Recent screenshots**: press PrtSc twice for the last 50, to copy, open or go on editing.
 - **English and Russian** (from version 0.4): follows Windows, or choose in the tray menu.
-- Still pictures only, no video. Nothing leaves your computer.
+- **Updates**: offered in the tray menu, and installed only when you click.
+- Still pictures only, no video. Your screenshots never leave your computer.
 
 ## Install
 
@@ -26,6 +27,13 @@ signed, so Windows may warn that it doesn't know the publisher. To go on, choose
 
 If another program uses PrtSc, FlintScreen starts with a different shortcut and takes PrtSc over
 once it is free. "Change shortcut…" in the tray menu sets another one.
+
+## Updates
+
+Once a day FlintScreen asks GitHub for the number of the newest version. Like with any download,
+GitHub sees your IP address; nothing about you, your computer or your screenshots is sent. "Check
+for updates daily" in the tray menu turns it off. Versions before 0.5 don't have this and need the
+newer setup file once.
 
 ## Keys
 

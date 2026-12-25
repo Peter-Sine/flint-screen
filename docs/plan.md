@@ -20,8 +20,7 @@
 - [x] Installer
 - [x] Russian
 - [x] GitHub builds the releases
-- [ ] Offer updates in the tray menu: check GitHub about once a day, off the main thread, with a
-      switch to turn it off; check the download before running it
+- [x] Offer updates in the tray menu
 
 ## Decisions
 
@@ -47,6 +46,12 @@
   close" is "Готово", so the toolbar stays as short as in English.
 - **Releases** are built by GitHub from a tag, with a certificate of origin (attestation). The
   part that may publish runs none of the code that was built.
+- **Updates**: a second copy of the program looks and downloads, so the one that captures has no
+  network code loaded and can't be slowed down. It looks once a day, never during a capture or an
+  edit, and installs only on a click. Failing to look is silent, failing to update is not.
+- **Trust in updates** rests on HTTPS and the GitHub account: `latest.txt` has the SHA-256 of the
+  setup file, which finds damage but not a stolen account. A signing key of our own would, but
+  losing it would cut off every installed copy.
 - **Loupe**: 4 times, 31 pixels wide. At 8 times it lost the surroundings and jumped about.
 - **Recent screenshots**: the shortcut pressed twice, or a click on the tray icon. It opens at the
   cursor, so right above the tray from the icon. Clicking one copies it. The last 50 are kept

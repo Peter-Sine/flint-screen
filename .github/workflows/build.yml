@@ -77,5 +77,9 @@ jobs:
           $tag = $env:GITHUB_REF_NAME
           ./scripts/notes.ps1 $tag | Set-Content notes.md
           if ($LASTEXITCODE) { exit 1 }
-          gh release create $tag FlintScreen-Setup.exe --verify-tag --title "FlintScreen $($tag.TrimStart('v'))" --notes-file notes.md
+          # What installed copies look at: the version and what its setup file has to be
+          $version = $tag.TrimStart('v')
+          $hash = (Get-FileHash FlintScreen-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          "$version $hash" | Set-Content latest.txt
+          gh release create $tag FlintScreen-Setup.exe latest.txt --verify-tag --title "FlintScreen $version" --notes-file notes.md
           exit $LASTEXITCODE

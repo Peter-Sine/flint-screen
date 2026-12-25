@@ -86,6 +86,21 @@ pub static TEXTS: Texts = Texts {
     ready: |key| {
         format!("Всё готово. Нажмите {key}, чтобы сделать снимок, или дважды — последние снимки.")
     },
+    update_to: |version| format!("Обновить до {version}"),
+    update_ready: |version| {
+        format!(
+            "Вышла версия FlintScreen {version}. Чтобы обновить, щёлкните этот значок правой \
+             кнопкой мыши."
+        )
+    },
+    updating: |version| format!("Обновление до {version}…"),
+    updated: |version| format!("FlintScreen обновлён до версии {version}."),
+    up_to_date: |version| format!("FlintScreen {version} — самая новая версия."),
+    update_failed: "Не удалось загрузить обновление, ничего не изменилось. Проверьте подключение к \
+                    интернету и попробуйте снова.",
+    update_damaged: "Файл обновления загрузился с ошибкой и не был использован, ничего не \
+                     изменилось. Попробуйте позже.",
+    check_updates: "Проверять обновления каждый день",
     no_capture: "Не удалось сделать снимок экрана.",
     no_copy: "Не удалось скопировать этот снимок.",
     no_open: "Не удалось открыть этот снимок.",

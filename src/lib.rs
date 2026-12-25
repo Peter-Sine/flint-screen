@@ -17,3 +17,4 @@ pub mod setup;
 pub mod shelf;
 pub mod spline;
 pub mod ui;
+pub mod update;

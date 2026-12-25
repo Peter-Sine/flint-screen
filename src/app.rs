@@ -15,6 +15,7 @@ use crate::select::Select;
 use crate::settings::*;
 use crate::setup;
 use crate::shelf::{self, Act, Shelf};
+use crate::update::{self, Version};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -37,6 +38,8 @@ const RECENT: u32 = WM_APP + 4;
 const HOTKEY: i32 = 1;
 const TIMER: usize = 1;
 const RETRY: usize = 2;
+const UPDATES: usize = 3;
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 /// In the bindings this sits behind the whole of common controls.
 const WM_MOUSELEAVE: u32 = 0x02a3;
 /// The old name in here is on purpose: it is how setup finds a running Flint.
@@ -48,6 +51,8 @@ const M_HOTKEY: usize = 2;
 const M_STARTUP: usize = 3;
 const M_EXIT: usize = 4;
 const M_RECENT: usize = 5;
+const M_UPDATE: usize = 6;
+const M_UPDATES: usize = 7;
 /// The language of Windows; after it those of `LANGS`.
 const M_LANG: usize = 10;
 
@@ -91,6 +96,9 @@ struct App {
     cursor: Cursor,
     tray: HICON,
     taskbar_created: u32,
+    /// A newer version, and when it was last looked for.
+    offer: Option<Version>,
+    checked: Option<Instant>,
     times: Vec<(&'static str, f64)>,
     started: Instant,
 }
@@ -787,6 +795,61 @@ impl App {
         self.add_tray();
     }
 
+    // ---------- updates ----------
+
+    /// Not right away: starting Windows is busy enough.
+    fn start_updates(&mut self) {
+        // Only setup can update, and only what it has installed
+        if self.settings.updates && setup::is_installed() {
+            let wait = if update::testing() { 500 } else { 120_000 };
+            unsafe { SetTimer(Some(self.main), UPDATES, wait, None) };
+        }
+    }
+    /// Every hour: is there something to say, and is it time to look again? Neither while
+    /// someone is taking or editing a screenshot.
+    fn update_tick(&mut self) {
+        let busy = !matches!(self.stage, Stage::Idle) || self.shelf.is_some();
+        let mut wait = 60 * 60 * 1000;
+        if busy {
+            wait = 60 * 1000;
+        } else {
+            let news = self.offer.filter(|v| self.settings.offered != Some(*v));
+            if let Some(v) = news {
+                self.notify(&(self.tx.update_ready)(&v.to_string()));
+                self.settings.offered = news;
+                self.settings.save();
+            }
+            if self.checked.is_none_or(|t| t.elapsed() >= DAY) {
+                self.checked = Some(Instant::now());
+                update::check(self.main);
+            }
+        }
+        unsafe { SetTimer(Some(self.main), UPDATES, wait, None) };
+    }
+    fn update_found(&mut self, v: Version) {
+        if self.settings.updates && v > Version::own() {
+            self.offer = Some(v);
+            self.update_tick();
+        }
+    }
+    fn get_update(&mut self) {
+        if let Some(v) = self.offer {
+            self.notify(&(self.tx.updating)(&v.to_string()));
+            update::get();
+        }
+    }
+    fn switch_updates(&mut self) {
+        self.settings.updates = !self.settings.updates;
+        self.settings.save();
+        self.offer = None;
+        self.checked = None;
+        if self.settings.updates {
+            self.update_tick();
+        } else {
+            let _ = unsafe { KillTimer(Some(self.main), UPDATES) };
+        }
+    }
+
     // ---------- choosing a hotkey ----------
 
     fn open_setup(&mut self) {
@@ -919,7 +982,8 @@ fn tray_icon() -> Option<HICON> {
 /// Runs its own message loop, so the app must not be borrowed meanwhile.
 fn tray_menu(main: HWND) {
     let state = with(|a| (a.tx, a.active, a.store.is_some(), a.settings.lang));
-    let Some((tx, hotkey, recent, lang)) = state else {
+    let updates = with(|a| (a.offer, a.settings.updates));
+    let (Some((tx, hotkey, recent, lang)), Some((offer, updates))) = (state, updates) else {
         return;
     };
     let capture = match hotkey {
@@ -934,6 +998,10 @@ fn tray_menu(main: HWND) {
         };
         let add = |flags, id, s: &str| add_to(m, flags, id, s);
         let ticked = |on| if on { MF_CHECKED } else { MF_UNCHECKED };
+        if let Some(v) = offer {
+            add(MF_STRING, M_UPDATE, &(tx.update_to)(&v.to_string()));
+            add(MF_SEPARATOR, 0, "");
+        }
         add(MF_STRING, M_CAPTURE, &capture);
         if recent {
             add(MF_STRING, M_RECENT, tx.recent);
@@ -952,6 +1020,9 @@ fn tray_menu(main: HWND) {
         }
         let tick = ticked(setup::starts_with_windows(setup::NAME));
         add(tick, M_STARTUP, tx.start_with_windows);
+        if setup::is_installed() {
+            add(ticked(updates), M_UPDATES, tx.check_updates);
+        }
         add(MF_SEPARATOR, 0, "");
         add(MF_STRING, M_EXIT, tx.exit);
         let first = if recent { M_RECENT } else { M_CAPTURE };
@@ -979,6 +1050,12 @@ fn tray_menu(main: HWND) {
             let on = setup::starts_with_windows(setup::NAME);
             let exe = std::env::current_exe().ok().filter(|_| !on);
             setup::start_with_windows(setup::NAME, exe.as_deref());
+        }
+        M_UPDATE => {
+            with(App::get_update);
+        }
+        M_UPDATES => {
+            with(App::switch_updates);
         }
         M_LANG.. => {
             let lang = (picked - M_LANG).checked_sub(1).map(|i| LANGS[i]);
@@ -1010,6 +1087,12 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
             }
             WM_TIMER if w.0 == RETRY => {
                 with(App::retry_hotkey);
+            }
+            WM_TIMER if w.0 == UPDATES => {
+                with(App::update_tick);
+            }
+            update::FOUND => {
+                with(|a| a.update_found(Version::unpack(l.0)));
             }
             WM_TIMER => {
                 let _ = KillTimer(Some(h), TIMER);
@@ -1426,6 +1509,8 @@ fn create() -> Result<()> {
         edited: false,
         cursor: Cursor::Arrow,
         taskbar_created: unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) },
+        offer: None,
+        checked: None,
         times: vec![],
         started: Instant::now(),
     };
@@ -1446,7 +1531,7 @@ fn pump() {
 pub fn run() -> Result<()> {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        if setup::run() {
+        if setup::run() || update::run() {
             return Ok(());
         }
         if setup::has_arg("--bench") {
@@ -1477,6 +1562,10 @@ pub fn run() -> Result<()> {
         if setup::has_arg("--installed") && a.active == Some(a.settings.hotkey) {
             a.notify(&(a.tx.ready)(&a.settings.hotkey.name(a.tx)));
         }
+        if setup::has_arg("--updated") {
+            a.notify(&(a.tx.updated)(&Version::own().to_string()));
+        }
+        a.start_updates();
     });
     pump();
     // Release the graphics objects now: during thread shutdown it is too late and crashes

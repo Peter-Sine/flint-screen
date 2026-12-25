@@ -31,6 +31,7 @@ Pure Rust on Win32, Direct2D and DirectWrite, no UI framework.
 | `recent.rs`, `shelf.rs` | the last screenshots: files and their writer thread; the panel |
 | `setup.rs` | installing, updating, uninstalling: a copy named "… Setup.exe" installs itself |
 | `lang.rs`, `lang/*.rs` | every text people see, one file per language |
+| `update.rs` | looking for and downloading a new version, in a second process |
 | `clip.rs`, `image.rs`, `settings.rs` | clipboard, PNG files; `FlintScreen.ini` next to the program |
 
 ## Rules
@@ -41,6 +42,8 @@ Pure Rust on Win32, Direct2D and DirectWrite, no UI framework.
   there is no global language. `tests/lang.rs` checks that each language fits its places. Names
   in files (`Tool::id`) are never translated.
 - All coordinates are physical screen pixels. `k` is the display scale (1 at 96 dpi).
+- No network in the program itself: only `--check-update` and `--get-update` copies use it. WinHTTP
+  is delay-loaded, so the others don't even load it.
 - Whatever changes how something looks must be in its state in `damage()`, or it won't be
   repainted. `only_what_changed_is_repainted…` catches this; extend it with new features.
 - The image is on the clipboard at capture and after every edit. Only the first and the final
@@ -51,6 +54,10 @@ Pure Rust on Win32, Direct2D and DirectWrite, no UI framework.
 
 ## Traps
 
+- `--apart --feed http://127.0.0.1:port/` lets an installed "FlintScreen Test" update from a made-up
+  release. Without `--apart` the feed is ignored, and must stay so.
+- Installed copies depend on `latest.txt` and the name `FlintScreen-Setup.exe` in every release, and
+  on setup's `--update` and `--apart`. Changing any of them strands older versions.
 - Up to 0.2 the program was called Flint. Setup still finds and moves such an installation, which
   is why the window class is `FlintMain`.
 - `target/release` may still hold the user's `flint.ini` and `recent` from before the installer.
