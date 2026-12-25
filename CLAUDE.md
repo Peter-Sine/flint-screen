@@ -16,6 +16,8 @@ Pure Rust on Win32, Direct2D and DirectWrite, no UI framework.
 - `target/release/FlintScreen.exe --bench`: speed and memory on the real screen. The screen dims a
   few times; the clipboard is not touched.
 - `cargo test --test looks` renders the editor to `shots/*.png` to look at.
+- `python scripts/demo.py` records `docs/demo.gif` for the README with the real program. It takes over
+  the screen and mouse for about 15 seconds; ask first.
 - `cargo run --example icon` draws `assets/icon.ico`; `build.rs` puts it into the program.
 
 ## Map

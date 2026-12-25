@@ -3,7 +3,7 @@
 A lightning-fast screenshot and annotation tool for Windows 11. Press PrtSc, pick a window or an
 area, and it is on the clipboard before you let go of the mouse. Every edit after that is too.
 
-![Annotating a screenshot in place](docs/editor.png)
+![Capturing part of a chart, adding an arrow and a note, and pasting it into a chat](docs/demo.gif)
 
 - **Fast**: the frozen screen shows in about 30 ms, and copying takes a few milliseconds. No
   framework underneath, about 1 MB in size and 30 MB of memory while it waits.
@@ -13,6 +13,8 @@ area, and it is on the clipboard before you let go of the mouse. Every edit afte
 - **English and Russian** (from version 0.4): follows Windows, or choose in the tray menu.
 - **Updates**: offered in the tray menu, and installed only when you click.
 - Still pictures only, no video. Your screenshots never leave your computer.
+
+![Annotating a screenshot in place](docs/editor.png)
 
 ## Install
 
