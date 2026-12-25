@@ -1,7 +1,7 @@
-# Flint
+# FlintScreen
 
 A fast screenshot and annotation tool for Windows 11. Still pictures only, never video.
-Pure Rust on Win32, Direct2D and DirectWrite, no UI framework. "Flint" is a placeholder name.
+Pure Rust on Win32, Direct2D and DirectWrite, no UI framework.
 
 - `mockup/index.html` is the reference for look and behaviour. When the app and the mockup
   disagree, the mockup is right unless `docs/plan.md` records a decision.
@@ -10,12 +10,12 @@ Pure Rust on Win32, Direct2D and DirectWrite, no UI framework. "Flint" is a plac
 ## Commands
 
 - `pwsh scripts/check.ps1`: the gate (formatting, lints, tests). Must pass before a commit.
-- `pwsh scripts/release.ps1`: the gate, then `target/release/Flint Setup.exe`. Raise the version in
-  `Cargo.toml` first.
-- `target/release/flint.exe --bench`: speed and memory on the real screen. The screen dims a few
-  times; the clipboard is not touched.
+- `pwsh scripts/release.ps1`: the gate, then `target/release/FlintScreen Setup.exe`. Raise the
+  version in `Cargo.toml` first.
+- `target/release/FlintScreen.exe --bench`: speed and memory on the real screen. The screen dims a
+  few times; the clipboard is not touched.
 - `cargo test --test looks` renders the editor to `shots/*.png` to look at.
-- `cargo run --example icon` draws `assets/flint.ico`; `build.rs` puts it into the program.
+- `cargo run --example icon` draws `assets/icon.ico`; `build.rs` puts it into the program.
 
 ## Map
 
@@ -29,7 +29,7 @@ Pure Rust on Win32, Direct2D and DirectWrite, no UI framework. "Flint" is a plac
 | `paint.rs`, `canvas.rs`, `icons.rs` | drawing |
 | `recent.rs`, `shelf.rs` | the last screenshots: files and their writer thread; the panel |
 | `setup.rs` | installing, updating, uninstalling: a copy named "… Setup.exe" installs itself |
-| `clip.rs`, `image.rs`, `settings.rs` | clipboard, PNG files; `flint.ini` next to the program |
+| `clip.rs`, `image.rs`, `settings.rs` | clipboard, PNG files; `FlintScreen.ini` next to the program |
 
 ## Rules
 
@@ -46,10 +46,12 @@ Pure Rust on Win32, Direct2D and DirectWrite, no UI framework. "Flint" is a plac
 
 ## Traps
 
+- Up to 0.2 the program was called Flint. Setup still finds and moves such an installation, which
+  is why the window class is `FlintMain`.
 - `target/release` may still hold the user's `flint.ini` and `recent` from before the installer.
   Don't `cargo clean` without asking.
-- The installed Flint is in daily use. Test next to it: `--apart` runs a second copy, and makes
-  setup install as "Flint Test"; `--quiet` skips the questions.
+- The installed FlintScreen is in daily use. Test next to it: `--apart` runs a second copy, and
+  makes setup install as "FlintScreen Test"; `--quiet` skips the questions.
 - The first Desktop Duplication frame is black (`LastPresentTime == 0`). Wait for the next one,
   and check pixels, not just timings.
 - Our own Win32 calls send messages back to us. `with()` ignores them while the app is busy;

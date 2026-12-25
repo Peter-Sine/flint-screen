@@ -1,8 +1,16 @@
 [package]
-name = "flint"
-version = "0.2.4"
+name = "flint-screen"
+version = "0.3.0"
 edition = "2024"
 description = "A fast screenshot and annotation tool for Windows"
+repository = "https://github.com/PeterSinelnikov/flint-screen"
+
+[lib]
+name = "flint_screen"
+
+[[bin]]
+name = "FlintScreen"
+path = "src/main.rs"
 
 [dependencies]
 windows-numerics = "0.101"

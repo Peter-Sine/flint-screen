@@ -1,9 +1,9 @@
-//! Draws the program icon: `cargo run --example icon` writes `assets/flint.ico`, and
+//! Draws the program icon: `cargo run --example icon` writes `assets/icon.ico`, and
 //! `shots/icon.png` to look at.
 
-use flint::canvas::*;
-use flint::geom::*;
-use flint::model::INK;
+use flint_screen::canvas::*;
+use flint_screen::geom::*;
+use flint_screen::model::INK;
 
 const TILE: u32 = 0xffc93c;
 // On a 24x24 grid. It runs from corner to corner, which leaves room for the two crop marks.
@@ -49,7 +49,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     head.extend(body);
     std::fs::create_dir_all("assets")?;
-    std::fs::write("assets/flint.ico", head)?;
+    std::fs::write("assets/icon.ico", head)?;
 
     let area = r(0.0, 0.0, 1300.0, 300.0);
     let mut cv = Canvas::new(&gfx, area)?;

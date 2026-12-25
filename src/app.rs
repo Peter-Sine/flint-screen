@@ -38,6 +38,7 @@ const TIMER: usize = 1;
 const RETRY: usize = 2;
 /// In the bindings this sits behind the whole of common controls.
 const WM_MOUSELEAVE: u32 = 0x02a3;
+/// The old name in here is on purpose: it is how setup finds a running Flint.
 pub const MAIN: PCWSTR = w!("FlintMain");
 
 // Tray menu
@@ -713,7 +714,7 @@ impl App {
             None => "Use the tray icon for now.".into(),
         };
         self.notify(&format!(
-            "{} belongs to another program. {now} Flint takes it over as soon as it is free.",
+            "{} belongs to another program. {now} FlintScreen takes it over as soon as it is free.",
             want.name()
         ));
     }
@@ -752,10 +753,13 @@ impl App {
         d.hIcon = self.tray;
         let tip = match self.active {
             Some(h) if self.store.is_some() => {
-                format!("Flint: {0} to capture, {0} twice for recent ones", h.name())
+                format!(
+                    "FlintScreen: {0} to capture, {0} twice for recent ones",
+                    h.name()
+                )
             }
-            Some(h) => format!("Flint: {} to capture", h.name()),
-            None => "Flint".into(),
+            Some(h) => format!("FlintScreen: {} to capture", h.name()),
+            None => setup::NAME.into(),
         };
         fill(&mut d.szTip, &tip);
         unsafe {
@@ -768,7 +772,7 @@ impl App {
         let mut d = self.tray_data();
         d.uFlags = NIF_INFO;
         fill(&mut d.szInfo, s);
-        fill(&mut d.szInfoTitle, "Flint");
+        fill(&mut d.szInfoTitle, setup::NAME);
         let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &d) };
     }
 
@@ -912,7 +916,7 @@ fn tray_menu(main: HWND) {
         }
         add(MF_SEPARATOR, 0, "");
         add(MF_STRING, M_HOTKEY, "Change shortcut…");
-        let tick = if setup::starts_with_windows("Flint") {
+        let tick = if setup::starts_with_windows(setup::NAME) {
             MF_CHECKED
         } else {
             MF_UNCHECKED
@@ -942,9 +946,9 @@ fn tray_menu(main: HWND) {
             let _ = PostMessageW(Some(main), SETUP, WPARAM(0), LPARAM(0));
         },
         M_STARTUP => {
-            let on = setup::starts_with_windows("Flint");
+            let on = setup::starts_with_windows(setup::NAME);
             let exe = std::env::current_exe().ok().filter(|_| !on);
-            setup::start_with_windows("Flint", exe.as_deref());
+            setup::start_with_windows(setup::NAME, exe.as_deref());
         }
         M_EXIT => unsafe {
             let _ = DestroyWindow(main);
@@ -1323,7 +1327,7 @@ fn window(class: PCWSTR, proc: WNDPROC, ex: WINDOW_EX_STYLE) -> Result<HWND> {
         let h = CreateWindowExW(
             ex,
             class,
-            w!("Flint"),
+            w!("FlintScreen"),
             WS_POPUP,
             0,
             0,
@@ -1448,7 +1452,7 @@ pub fn run() -> Result<()> {
     Ok(())
 }
 
-/// Measure on the real screen: `flint --bench`. Shows the overlay a few times for a moment and
+/// Measure on the real screen: `FlintScreen --bench`. Shows the overlay a few times for a moment and
 /// leaves the clipboard alone.
 fn bench() -> Result<()> {
     use windows::Win32::System::ProcessStatus::*;

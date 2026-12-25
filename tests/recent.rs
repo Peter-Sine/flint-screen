@@ -1,8 +1,8 @@
-use flint::canvas::Gfx;
-use flint::geom::*;
-use flint::image::Image;
-use flint::model::*;
-use flint::recent::*;
+use flint_screen::canvas::Gfx;
+use flint_screen::geom::*;
+use flint_screen::image::Image;
+use flint_screen::model::*;
+use flint_screen::recent::*;
 use std::path::PathBuf;
 
 fn folder(name: &str) -> PathBuf {
@@ -34,17 +34,17 @@ fn keeps_the_newest_and_leaves_other_files_alone() {
     let s = Store::new(d.clone(), 5);
     std::fs::create_dir_all(&d).unwrap();
     std::fs::write(d.join("mine.png"), "x").unwrap();
-    std::fs::write(d.join("Flint notes.txt"), "x").unwrap();
+    std::fs::write(d.join("FlintScreen notes.txt"), "x").unwrap();
     for i in 0..8 {
-        let name = format!("Flint 2026-12-25 1000{i:02}");
+        let name = format!("FlintScreen 2026-12-25 1000{i:02}");
         s.save(shot(&name, picture(300 + i, 100, 77), None));
     }
     s.flush();
     let l = s.list();
     assert_eq!(l.len(), 5);
-    assert_eq!(l[0].name, "Flint 2026-12-25 100007");
+    assert_eq!(l[0].name, "FlintScreen 2026-12-25 100007");
     assert_eq!(l[0].size, (307, 100));
-    assert!(d.join("mine.png").exists() && d.join("Flint notes.txt").exists());
+    assert!(d.join("mine.png").exists() && d.join("FlintScreen notes.txt").exists());
     let left = std::fs::read_dir(d.join("data")).unwrap().count();
     assert_eq!(left, 5, "only the thumbnails of what is left");
     let t = s.thumb(&gfx.wic, &l[0].name, p(200.0, 124.0)).unwrap();
@@ -93,7 +93,7 @@ fn deleted_ones_come_back_until_the_program_ends() {
     let d = folder("undo");
     let gfx = Gfx::new().unwrap();
     let s = Store::new(d.clone(), 50);
-    let name = |i| format!("Flint 2026-12-25 1000{i:02}");
+    let name = |i| format!("FlintScreen 2026-12-25 1000{i:02}");
     let work = Work {
         source: picture(40, 30, 5),
         doc: Doc {

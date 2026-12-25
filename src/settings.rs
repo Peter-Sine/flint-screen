@@ -1,4 +1,4 @@
-//! Settings live in `flint.ini` next to the program, so the folder can be moved or deleted whole.
+//! Settings live in `FlintScreen.ini` next to the program, so the folder can be moved or deleted whole.
 
 use crate::model::*;
 use std::path::PathBuf;
@@ -60,8 +60,10 @@ impl Default for Settings {
     }
 }
 
+pub const INI: &str = "FlintScreen.ini";
+
 fn file() -> Option<PathBuf> {
-    Some(std::env::current_exe().ok()?.with_file_name("flint.ini"))
+    Some(std::env::current_exe().ok()?.with_file_name(INI))
 }
 
 impl Settings {

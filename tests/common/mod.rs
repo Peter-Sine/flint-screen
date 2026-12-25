@@ -1,9 +1,9 @@
 //! A made-up screen and helpers for driving the editor.
 #![allow(dead_code)]
-use flint::canvas::*;
-use flint::editor::*;
-use flint::geom::*;
-use flint::model::*;
+use flint_screen::canvas::*;
+use flint_screen::editor::*;
+use flint_screen::geom::*;
+use flint_screen::model::*;
 use std::rc::Rc;
 
 pub const NONE: Mods = Mods {

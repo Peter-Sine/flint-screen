@@ -1,6 +1,6 @@
 //! The last screenshots, kept as files in `recent` next to the program.
 //!
-//! `recent\Flint 2026-12-25 143205.png` is the finished picture. `recent\data` has a thumbnail
+//! `recent\FlintScreen 2026-12-25 143205.png` is the finished picture. `recent\data` has a thumbnail
 //! for each, and for annotated ones the picture without annotations plus the annotations, so
 //! they can still be changed. Deleted ones wait in `recent\deleted` until the program ends, so
 //! they can be brought back. A thread of its own writes the files: a PNG takes longer than
@@ -74,7 +74,7 @@ pub fn now() -> SYSTEMTIME {
 pub fn time_name() -> String {
     let t = now();
     format!(
-        "Flint {}-{:02}-{:02} {:02}{:02}{:02}",
+        "FlintScreen {}-{:02}-{:02} {:02}{:02}{:02}",
         t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond
     )
 }
@@ -249,14 +249,17 @@ fn data(dir: &Path, name: &str, ending: &str) -> PathBuf {
     dir.join("data").join(format!("{name}.{ending}"))
 }
 
+const SHAPE: &str = "FlintScreen 0000-00-00 000000";
+/// Where the date starts.
+const DATE: usize = 12;
+
 /// Only files that look like ours, so nothing else put in the folder is ever deleted.
 fn is_ours(name: &str) -> bool {
-    let shape = "Flint 0000-00-00 000000";
-    let (head, tail) = name.split_at_checked(shape.len()).unwrap_or(("", ""));
+    let (head, tail) = name.split_at_checked(SHAPE.len()).unwrap_or(("", ""));
     let same = |(a, b): (char, char)| if b == '0' { a.is_ascii_digit() } else { a == b };
     let number = tail.strip_prefix(" (").and_then(|t| t.strip_suffix(')'));
     !head.is_empty()
-        && head.chars().zip(shape.chars()).all(same)
+        && head.chars().zip(SHAPE.chars()).all(same)
         && (tail.is_empty() || number.is_some_and(|n| n.parse::<u32>().is_ok()))
 }
 
@@ -271,7 +274,7 @@ fn names(dir: &Path) -> Vec<String> {
         .filter(|n| is_ours(n))
         .collect();
     // "(10)" comes after "(9)"
-    out.sort_by_key(|n| (n[..23].to_string(), n.len(), n.clone()));
+    out.sort_by_key(|n| (n[..SHAPE.len()].to_string(), n.len(), n.clone()));
     out.reverse();
     out
 }
@@ -335,9 +338,10 @@ fn day_number(y: i32, m: i32, d: i32) -> i32 {
 
 /// "14:32", "Yesterday 14:32" or "23 Dec 14:32".
 fn when(name: &str, today: &SYSTEMTIME) -> String {
-    let n = |a: usize, b: usize| name[a..b].parse::<i32>().unwrap_or(0);
-    let (y, m, d) = (n(6, 10), n(11, 13), n(14, 16));
-    let time = format!("{}:{}", &name[17..19], &name[19..21]);
+    let at = &name[DATE..];
+    let n = |a: usize, b: usize| at[a..b].parse::<i32>().unwrap_or(0);
+    let (y, m, d) = (n(0, 4), n(5, 7), n(8, 10));
+    let time = format!("{}:{}", &at[11..13], &at[13..15]);
     let now = day_number(today.wYear.into(), today.wMonth.into(), today.wDay.into());
     match now - day_number(y, m, d) {
         0 => time,
@@ -496,12 +500,16 @@ mod tests {
 
     #[test]
     fn names_and_times() {
-        assert!(is_ours("Flint 2026-12-25 143205") && is_ours("Flint 2026-12-25 143205 (12)"));
+        assert!(
+            is_ours("FlintScreen 2026-12-25 143205")
+                && is_ours("FlintScreen 2026-12-25 143205 (12)")
+        );
         for n in [
-            "Flint",
+            "FlintScreen",
+            "Flint 2026-12-25 143205",
             "holiday",
-            "Flint 2026-12-25 143205 copy",
-            "Flint 2026-12-25 14320é",
+            "FlintScreen 2026-12-25 143205 copy",
+            "FlintScreen 2026-12-25 14320é",
             "",
         ] {
             assert!(!is_ours(n), "{n}");
@@ -512,12 +520,12 @@ mod tests {
             wDay: d,
             ..Default::default()
         };
-        let n = "Flint 2024-02-29 090500";
+        let n = "FlintScreen 2024-02-29 090500";
         assert_eq!(when(n, &day(2024, 2, 29)), "09:05");
         assert_eq!(when(n, &day(2024, 3, 1)), "Yesterday 09:05");
         assert_eq!(when(n, &day(2025, 3, 1)), "29 Feb 09:05");
         assert_eq!(
-            when("Flint 2026-12-31 235959", &day(2027, 1, 1)),
+            when("FlintScreen 2026-12-31 235959", &day(2027, 1, 1)),
             "Yesterday 23:59"
         );
     }

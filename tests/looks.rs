@@ -1,9 +1,9 @@
 //! Renders the editor to shots/*.png for a person to look at.
 mod common;
 use common::*;
-use flint::editor::*;
-use flint::geom::*;
-use flint::model::*;
+use flint_screen::editor::*;
+use flint_screen::geom::*;
+use flint_screen::model::*;
 
 fn busy_scene(k: f32) -> Editor {
     let mut e = scaled(k);
@@ -144,4 +144,68 @@ fn text_boxes() {
     write(&mut e, "Typing");
     e.pop = true;
     shot(&e, "9-text-typing");
+}
+
+/// The picture in the README.
+#[test]
+fn readme() {
+    let mut e = editor();
+    let mut put = |tool, st: Style, geo| {
+        e.doc.objs.push(Obj {
+            tool,
+            style: st,
+            geo,
+        })
+    };
+    let st = Style::default();
+    let color = |i: usize| COLORS[i].1;
+    let yellow = Style {
+        color: color(1),
+        ..st
+    };
+    put(
+        Tool::Highlight,
+        yellow,
+        Geo::Box(p(120.0, 195.0), p(280.0, 228.0)),
+    );
+    put(
+        Tool::Pixelate,
+        st,
+        Geo::Box(p(283.0, 230.0), p(455.0, 262.0)),
+    );
+    let blue = Style {
+        color: color(3),
+        width: 5.0,
+        ..st
+    };
+    put(
+        Tool::Shape,
+        Style {
+            kind: ROUNDED,
+            ..blue
+        },
+        Geo::Box(p(122.0, 298.0), p(462.0, 364.0)),
+    );
+    put(
+        Tool::Arrow,
+        st,
+        Geo::Path(vec![p(600.0, 300.0), p(500.0, 235.0), p(290.0, 212.0)]),
+    );
+    put(Tool::Step, blue, Geo::At(p(490.0, 330.0)));
+    let s = "Slow since Monday".to_string();
+    let boxed = Style { fill: 2, ..st };
+    let mut o = Obj {
+        tool: Tool::Text,
+        style: boxed,
+        geo: Geo::At(P::default()),
+    };
+    let size = e.gfx.measure(&s, o.font(1.0), true);
+    o.geo = Geo::Text(p(560.0, 312.0), s, size);
+    let c = o.bounds(1.0).center();
+    e.doc.objs.push(o);
+    e.commit();
+    e.down(c, true, NONE);
+    e.moved(c + p(57.0, 57.0), NONE);
+    e.moved(c + p(92.0, 92.0), NONE);
+    shot(&e, "12-readme");
 }

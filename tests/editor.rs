@@ -1,10 +1,10 @@
 mod common;
 use common::*;
-use flint::canvas::Canvas;
-use flint::editor::*;
-use flint::geom::*;
-use flint::model::*;
-use flint::paint;
+use flint_screen::canvas::Canvas;
+use flint_screen::editor::*;
+use flint_screen::geom::*;
+use flint_screen::model::*;
+use flint_screen::paint;
 
 fn path(e: &Editor, i: usize) -> Vec<P> {
     match &e.doc.objs[i].geo {

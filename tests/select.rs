@@ -1,9 +1,9 @@
 mod common;
 use common::*;
-use flint::canvas::*;
-use flint::clip;
-use flint::geom::*;
-use flint::select::Select;
+use flint_screen::canvas::*;
+use flint_screen::clip;
+use flint_screen::geom::*;
+use flint_screen::select::Select;
 
 fn select(gfx: &std::rc::Rc<Gfx>) -> Select {
     let f = frame(gfx, 1280.0, 800.0);

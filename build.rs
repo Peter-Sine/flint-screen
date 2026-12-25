@@ -1,5 +1,5 @@
-//! Puts `assets/flint.ico` into the program as icon number 1, and the manifest. The linker takes a compiled
-//! resource file, which is simple enough to write without the resource compiler.
+//! Puts `assets/icon.ico` into the program as icon number 1, and the manifest. The linker takes a
+//! compiled resource file, which is simple enough to write without the resource compiler.
 
 use std::{env, fs, path::Path};
 
@@ -16,9 +16,9 @@ const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?
 </assembly>"#;
 
 fn main() {
-    println!("cargo:rerun-if-changed=assets/flint.ico");
+    println!("cargo:rerun-if-changed=assets/icon.ico");
     println!("cargo:rerun-if-changed=build.rs");
-    let ico = fs::read("assets/flint.ico").expect("assets/flint.ico");
+    let ico = fs::read("assets/icon.ico").expect("assets/icon.ico");
     let count = usize::from(u16::from_le_bytes([ico[4], ico[5]]));
     let mut res = vec![];
     // Every resource file starts with an empty one

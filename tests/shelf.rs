@@ -1,9 +1,9 @@
-use flint::canvas::*;
-use flint::editor::{Mods, vk};
-use flint::geom::*;
-use flint::image::Image;
-use flint::recent::*;
-use flint::shelf::*;
+use flint_screen::canvas::*;
+use flint_screen::editor::{Mods, vk};
+use flint_screen::geom::*;
+use flint_screen::image::Image;
+use flint_screen::recent::*;
+use flint_screen::shelf::*;
 use std::path::PathBuf;
 
 const NONE: Mods = Mods {
@@ -14,7 +14,7 @@ const NONE: Mods = Mods {
 fn entries(n: usize) -> Vec<Entry> {
     (0..n)
         .map(|i| Entry {
-            name: format!("Flint 2026-12-25 1000{:02}", 99 - i),
+            name: format!("FlintScreen 2026-12-25 1000{:02}", 99 - i),
             when: ["14:32", "Yesterday 09:05", "23 Dec 14:32"][i % 3].into(),
             size: (1200 + i as u32, 800),
         })
