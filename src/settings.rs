@@ -53,6 +53,8 @@ pub struct Settings {
     pub updates: bool,
     /// The version there was a message about already.
     pub offered: Option<Version>,
+    /// There was a message about PrtSc opening the Snipping Tool already.
+    pub told_prtsc: bool,
 }
 
 impl Default for Settings {
@@ -67,6 +69,7 @@ impl Default for Settings {
             lang: None,
             updates: true,
             offered: None,
+            told_prtsc: false,
         }
     }
 }
@@ -107,6 +110,9 @@ impl Settings {
         if let Some(v) = self.offered {
             s += &format!("offered = {v}\n");
         }
+        if self.told_prtsc {
+            s += "snipping = told\n";
+        }
         for t in TOOLS.into_iter().filter(|t| t.has(Prop::Color)) {
             let q = self.styles.get(t);
             s += &format!(
@@ -146,6 +152,8 @@ impl Settings {
                 out.lang = v.first().and_then(|s| Lang::from_code(s));
             } else if name.trim() == "updates" {
                 out.updates = v.first() != Some(&"off");
+            } else if name.trim() == "snipping" {
+                out.told_prtsc = v.first() == Some(&"told");
             } else if name.trim() == "offered" {
                 out.offered = v.first().and_then(|s| Version::parse(s));
             } else if let Some(t) = TOOLS.into_iter().find(|t| t.id() == name.trim()) {
@@ -185,6 +193,7 @@ mod tests {
             lang: Some(Lang::Russian),
             updates: false,
             offered: Version::parse("0.6.0"),
+            told_prtsc: true,
             ..Settings::default()
         };
         s.styles.get_mut(Tool::Shape).kind = 4;
@@ -193,6 +202,7 @@ mod tests {
         assert_eq!(t.text(), s.text());
         assert_eq!(t.lang, Some(Lang::Russian));
         assert!(!t.updates && t.offered == s.offered && t.offered.is_some());
+        assert!(t.told_prtsc && !Settings::parse("").told_prtsc);
         assert!(Settings::parse("").updates);
         assert_eq!(Settings::parse("language = windows").lang, None);
         assert_eq!(Settings::parse("language = xx").lang, None);

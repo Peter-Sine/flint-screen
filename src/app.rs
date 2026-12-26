@@ -15,6 +15,7 @@ use crate::select::Select;
 use crate::settings::*;
 use crate::setup;
 use crate::shelf::{self, Act, Shelf};
+use crate::snipping::{self, PRTSC};
 use crate::update::{self, Version};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -42,6 +43,8 @@ const UPDATES: usize = 3;
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 /// In the bindings this sits behind the whole of common controls.
 const WM_MOUSELEAVE: u32 = 0x02a3;
+/// A click on the message of the tray icon.
+const NIN_BALLOONUSERCLICK: u32 = WM_USER + 5;
 /// The old name in here is on purpose: it is how setup finds a running Flint.
 pub const MAIN: PCWSTR = w!("FlintMain");
 
@@ -53,6 +56,7 @@ const M_EXIT: usize = 4;
 const M_RECENT: usize = 5;
 const M_UPDATE: usize = 6;
 const M_UPDATES: usize = 7;
+const M_PRTSC: usize = 8;
 /// The language of Windows; after it those of `LANGS`.
 const M_LANG: usize = 10;
 
@@ -89,6 +93,11 @@ struct App {
     settings: Settings,
     /// The hotkey that actually works, if any.
     active: Option<Hotkey>,
+    /// Waiting for PrtSc, which the Snipping Tool has, and whether it has let go of it.
+    snipping: bool,
+    let_go: bool,
+    /// A click on the message in the tray takes PrtSc.
+    offers_prtsc: bool,
     /// An edit that is not on the clipboard yet, and when to put it there.
     copy_at: Option<Instant>,
     /// Edited since the copy that went into the clipboard history.
@@ -705,7 +714,9 @@ impl App {
     /// Use the chosen hotkey, or a stand-in when another program has it.
     fn start_hotkey(&mut self) {
         let want = self.settings.hotkey;
-        if self.register(want) {
+        self.snipping = want == PRTSC && snipping::has_prtsc();
+        self.let_go = false;
+        if !self.snipping && self.register(want) {
             return;
         }
         // Ctrl+PrtSc, Ctrl+Shift+PrtSc, Pause, Ctrl+F12, Ctrl+Alt+S
@@ -721,8 +732,23 @@ impl App {
                 break;
             }
         }
-        unsafe { SetTimer(Some(self.main), RETRY, 3000, None) };
+        self.retry_in(2000);
         let tx = self.tx;
+        if let (true, Some(h)) = (self.snipping, self.active) {
+            // Once is enough; the tray menu goes on offering it
+            if !self.settings.told_prtsc {
+                self.settings.told_prtsc = true;
+                self.settings.save();
+                if setup::has_arg("--installed") {
+                    // Setup has just asked
+                    self.notify(&(tx.ready)(&h.name(tx)));
+                } else {
+                    self.notify(&(tx.prtsc_not_ours)(&h.name(tx)));
+                    self.offers_prtsc = true;
+                }
+            }
+            return;
+        }
         let want = want.name(tx);
         self.notify(&match self.active {
             Some(h) => (tx.using_other)(&want, &h.name(tx)),
@@ -733,6 +759,17 @@ impl App {
     /// Switch to the chosen hotkey once the other program lets go of it.
     fn retry_hotkey(&mut self) {
         let want = self.settings.hotkey;
+        if want == PRTSC && self.active != Some(want) {
+            if snipping::has_prtsc() {
+                (self.snipping, self.let_go) = (true, false);
+                return self.retry_in(2000);
+            }
+            // Asking for it before Windows has let go would be answered with yes and get nothing
+            if self.snipping && !self.let_go {
+                self.let_go = true;
+                return self.retry_in(400);
+            }
+        }
         let done = self.active == Some(want) || {
             let m = HOT_KEY_MODIFIERS(want.mods) | MOD_NOREPEAT;
             // Under another number, so the stand-in keeps working if this fails
@@ -741,12 +778,35 @@ impl App {
                 let _ = unsafe { UnregisterHotKey(Some(self.main), HOTKEY + 1) };
                 self.register(want);
                 self.add_tray();
+                if std::mem::take(&mut self.snipping) {
+                    self.notify(&(self.tx.ready)(&want.name(self.tx)));
+                }
             }
             free
         };
         if done {
             let _ = unsafe { KillTimer(Some(self.main), RETRY) };
+        } else {
+            self.retry_in(2000);
         }
+    }
+    fn retry_in(&self, ms: u32) {
+        unsafe { SetTimer(Some(self.main), RETRY, ms, None) };
+    }
+
+    /// Use PrtSc instead of the Snipping Tool. Only ever after a click that says so.
+    fn take_prtsc(&mut self) {
+        self.settings.hotkey = PRTSC;
+        self.settings.save();
+        (self.snipping, self.let_go) = (true, false);
+        if snipping::set(false) {
+            setup::took_prtsc();
+        } else {
+            // Not allowed to: show where it can be switched off. It is noticed when that happens
+            let open = w!("open");
+            unsafe { ShellExecuteW(None, open, snipping::PAGE, None, None, SW_SHOWNORMAL) };
+        }
+        self.retry_hotkey();
     }
 
     fn tray_data(&self) -> NOTIFYICONDATAW {
@@ -774,7 +834,8 @@ impl App {
             }
         }
     }
-    fn notify(&self, s: &str) {
+    fn notify(&mut self, s: &str) {
+        self.offers_prtsc = false;
         let mut d = self.tray_data();
         d.uFlags = NIF_INFO;
         fill(&mut d.szInfo, s);
@@ -918,7 +979,8 @@ impl App {
             return self.paint_setup();
         }
         let before = self.active;
-        if self.register(h) {
+        let snipping = h == PRTSC && snipping::has_prtsc();
+        if !snipping && self.register(h) {
             self.settings.hotkey = h;
             self.settings.save();
             self.close_setup();
@@ -1008,6 +1070,9 @@ fn tray_menu(main: HWND) {
         }
         add(MF_SEPARATOR, 0, "");
         add(MF_STRING, M_HOTKEY, tx.change_shortcut);
+        if hotkey != Some(PRTSC) && snipping::has_prtsc() {
+            add(MF_STRING, M_PRTSC, tx.take_prtsc);
+        }
         // Goes away together with the menu it is in
         if let Ok(langs) = CreatePopupMenu() {
             add_to(langs, ticked(lang.is_none()), M_LANG, tx.like_windows);
@@ -1046,6 +1111,9 @@ fn tray_menu(main: HWND) {
         M_HOTKEY => unsafe {
             let _ = PostMessageW(Some(main), SETUP, WPARAM(0), LPARAM(0));
         },
+        M_PRTSC => {
+            with(App::take_prtsc);
+        }
         M_STARTUP => {
             let on = setup::starts_with_windows(setup::NAME);
             let exe = std::env::current_exe().ok().filter(|_| !on);
@@ -1113,6 +1181,13 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
                     });
                 }
                 WM_RBUTTONUP => tray_menu(h),
+                NIN_BALLOONUSERCLICK => {
+                    with(|a| {
+                        if std::mem::take(&mut a.offers_prtsc) {
+                            a.take_prtsc();
+                        }
+                    });
+                }
                 _ => {}
             },
             WM_DISPLAYCHANGE => {
@@ -1505,6 +1580,9 @@ fn create() -> Result<()> {
         shelf_pointer: None,
         shelf_closed: None,
         active: None,
+        snipping: false,
+        let_go: false,
+        offers_prtsc: false,
         copy_at: None,
         edited: false,
         cursor: Cursor::Arrow,
@@ -1562,7 +1640,7 @@ pub fn run() -> Result<()> {
         if setup::has_arg("--installed") && a.active == Some(a.settings.hotkey) {
             a.notify(&(a.tx.ready)(&a.settings.hotkey.name(a.tx)));
         }
-        if setup::has_arg("--updated") {
+        if setup::has_arg("--updated") && a.active == Some(a.settings.hotkey) {
             a.notify(&(a.tx.updated)(&Version::own().to_string()));
         }
         a.start_updates();

@@ -122,6 +122,15 @@ pub static TEXTS: Texts = Texts {
              FlintScreen вернётся к {want}, как только оно освободится."
         )
     },
+    take_prtsc: "Использовать PrtSc вместо «Ножниц»",
+    prtsc_for_us: "Использовать PrtSc для FlintScreen вместо «Ножниц» Windows.\n\
+                   «Ножницы» по-прежнему открываются по Win+Shift+S.",
+    prtsc_not_ours: |now| {
+        format!(
+            "PrtSc открывает «Ножницы» Windows. Щёлкните здесь, чтобы использовать его для \
+             FlintScreen. А пока нажимайте {now}."
+        )
+    },
     key_space: "Пробел",
     key_other: |n| format!("клавиша {n}"),
 

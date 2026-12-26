@@ -32,6 +32,7 @@ Pure Rust on Win32, Direct2D and DirectWrite, no UI framework.
 | `paint.rs`, `canvas.rs`, `icons.rs` | drawing |
 | `recent.rs`, `shelf.rs` | the last screenshots: files and their writer thread; the panel |
 | `setup.rs` | installing, updating, uninstalling: a copy named "… Setup.exe" installs itself |
+| `snipping.rs` | the Windows setting that gives PrtSc to the Snipping Tool |
 | `lang.rs`, `lang/*.rs` | every text people see, one file per language |
 | `update.rs` | looking for and downloading a new version, in a second process |
 | `clip.rs`, `image.rs`, `settings.rs` | clipboard, PNG files; `FlintScreen.ini` next to the program |
@@ -71,3 +72,7 @@ Pure Rust on Win32, Direct2D and DirectWrite, no UI framework.
 - Our own Win32 calls send messages back to us. `with()` ignores them while the app is busy;
   don't hold the app across a menu or anything else that runs a message loop.
 - Windows reports only the release of PrtSc (`WM_KEYUP`).
+- `RegisterHotKey` says yes to PrtSc while the Snipping Tool has it, and then no press arrives.
+  Check `snipping::has_prtsc()`, and register only after Windows has let go.
+- Programs started by the Claude desktop app get a private copy of the registry. Test anything that
+  writes Windows settings from the Terminal panel instead.

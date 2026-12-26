@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1
+
+- PrtSc works right after installing. Windows 11 gives the key to its Snipping Tool, and setup now offers to change that with one ticked box. Win+Shift+S still opens Snipping Tool.
+- FlintScreen no longer says it has PrtSc while the key opens Snipping Tool. It uses Ctrl+PrtSc until then, and one click on its message or in the tray menu takes PrtSc.
+- Switching the key off in Windows settings is noticed within seconds, without choosing the shortcut again.
+- Uninstalling gives PrtSc back to Snipping Tool.
+
 ## 0.5.0
 
 - Looks for a new version once a day and offers it in the tray menu. One click updates; nothing is installed unasked.

@@ -37,9 +37,10 @@ fn main() {
     let out = Path::new(&env::var("OUT_DIR").expect("OUT_DIR")).join("icon.res");
     fs::write(&out, res).expect("icon.res");
     println!("cargo:rustc-link-arg-bins={}", out.display());
-    // Only a copy that looks for updates needs these; the others don't even load them
+    // Only a copy that looks for updates needs the first two, and only setup the last; the others
+    // don't even load them
     println!("cargo:rustc-link-arg-bins=delayimp.lib");
-    for dll in ["winhttp.dll", "bcrypt.dll"] {
+    for dll in ["winhttp.dll", "bcrypt.dll", "comctl32.dll"] {
         println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{dll}");
     }
 }

@@ -102,6 +102,15 @@ pub static TEXTS: Texts = Texts {
              over as soon as it is free."
         )
     },
+    take_prtsc: "Use PrtSc instead of Snipping Tool",
+    prtsc_for_us: "Use PrtSc for FlintScreen instead of Windows' Snipping Tool.\n\
+                   Win+Shift+S still opens Snipping Tool.",
+    prtsc_not_ours: |now| {
+        format!(
+            "PrtSc opens Windows' Snipping Tool. Click here to use it for FlintScreen. Until then, \
+             press {now}."
+        )
+    },
     key_space: "Space",
     key_other: |n| format!("key {n}"),
 

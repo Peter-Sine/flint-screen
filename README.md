@@ -27,6 +27,10 @@ From version 0.4 on, GitHub builds the file from the code here, which
 signed, so Windows may warn that it doesn't know the publisher. To go on, choose "More info", then
 "Run anyway".
 
+Windows 11 opens its own Snipping Tool with PrtSc. Setup offers to use the key for FlintScreen
+instead; Win+Shift+S still opens Snipping Tool, and uninstalling gives PrtSc back. If you said no,
+FlintScreen uses Ctrl+PrtSc, and "Use PrtSc instead of Snipping Tool" in the tray menu changes it.
+
 If another program uses PrtSc, FlintScreen starts with a different shortcut and takes PrtSc over
 once it is free. "Change shortcut…" in the tray menu sets another one.
 

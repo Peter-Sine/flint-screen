@@ -68,6 +68,7 @@ fn messages_fit() {
         for s in [
             (tx.using_other)(key, key),
             (tx.using_none)(key),
+            (tx.prtsc_not_ours)(key),
             (tx.ready)(key),
             (tx.update_ready)("10.10.10"),
             (tx.updating)("10.10.10"),
@@ -113,6 +114,7 @@ fn values_reach_the_message() {
             tx.esc_keeps,
             tx.shortcut_taken,
             tx.using_none,
+            tx.prtsc_not_ours,
             tx.key_other,
             tx.renamed,
             tx.update,

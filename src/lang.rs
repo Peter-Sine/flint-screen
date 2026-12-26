@@ -147,6 +147,11 @@ pub struct Texts {
     pub using_other: Two,
     /// The wanted shortcut.
     pub using_none: One,
+    /// PrtSc opens the Snipping Tool: the menu entry, the box to tick in setup, and the message
+    /// with the stand-in.
+    pub take_prtsc: &'static str,
+    pub prtsc_for_us: &'static str,
+    pub prtsc_not_ours: One,
     pub key_space: &'static str,
     /// Its number.
     pub key_other: One,

@@ -2,21 +2,24 @@
 //! with "setup" in its file name installs itself. Everything is for the current user only, so
 //! no administrator is needed.
 //!
-//! `--quiet` asks nothing. `--update` doesn't either, but says when something goes wrong. `--apart` uses other names everywhere, for testing next to the
-//! installed one.
+//! `--quiet` asks nothing. `--update` doesn't either, but says when something goes wrong. `--apart`
+//! uses other names everywhere, for testing next to the installed one.
 
 use crate::app::{MAIN, wide};
 use crate::lang::{Lang, Texts};
 use crate::recent;
 use crate::settings::{INI, Settings};
+use crate::snipping::{self, PRTSC};
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::*;
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::Threading::*;
+use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
@@ -29,6 +32,8 @@ pub const NAME: &str = "FlintScreen";
 /// What it was called up to version 0.2.
 const OLD_NAME: &str = "Flint";
 const OLD_INI: &str = "flint.ini";
+/// Next to what Windows knows about the program: PrtSc was taken from the Snipping Tool.
+const TOOK: &str = "TookPrintScreen";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub fn has_arg(name: &str) -> bool {
@@ -77,6 +82,44 @@ pub fn is_installed() -> bool {
 pub fn say(s: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
     let (s, title) = (wide(s), w!("FlintScreen"));
     unsafe { MessageBoxW(None, PCWSTR(s.as_ptr()), title, style | MB_SETFOREGROUND) }
+}
+
+/// Like `say` with OK and Cancel, and a ticked box. None is Cancel, otherwise whether it is ticked.
+fn ask(s: &str, tick: &str) -> Option<bool> {
+    let (head, rest) = s.split_once("\n\n").unwrap_or((s, ""));
+    let (head, rest, tick) = (wide(head), wide(rest), wide(tick));
+    let own = unsafe { GetModuleHandleW(None) }.unwrap_or_default();
+    let config = TASKDIALOGCONFIG {
+        cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
+        hInstance: own.into(),
+        dwFlags: TDF_VERIFICATION_FLAG_CHECKED | TDF_ALLOW_DIALOG_CANCELLATION,
+        dwCommonButtons: TDCBF_OK_BUTTON | TDCBF_CANCEL_BUTTON,
+        pszWindowTitle: w!("FlintScreen"),
+        // The icon of the program is number 1
+        Anonymous1: TASKDIALOGCONFIG_0 {
+            pszMainIcon: PCWSTR(std::ptr::without_provenance(1)),
+        },
+        pszMainInstruction: PCWSTR(head.as_ptr()),
+        pszContent: PCWSTR(rest.as_ptr()),
+        pszVerificationText: PCWSTR(tick.as_ptr()),
+        ..Default::default()
+    };
+    let (mut button, mut ticked) = (0, BOOL(0));
+    let shown = unsafe { TaskDialogIndirect(&config, Some(&mut button), None, Some(&mut ticked)) };
+    match shown {
+        Ok(()) => (button == IDOK.0).then(|| ticked.as_bool()),
+        // Better without the box than not at all
+        Err(_) => (say(s, MB_OKCANCEL | MB_ICONQUESTION) == IDOK).then_some(false),
+    }
+}
+
+/// So that uninstalling gives PrtSc back.
+pub fn took_prtsc() {
+    if is_installed()
+        && let Ok(p) = Place::new(own_name())
+    {
+        snipping::put_number(&p.key, TOOK, 1);
+    }
 }
 
 /// Where everything goes.
@@ -128,6 +171,7 @@ impl Place {
             None
         };
         let update = has_arg("--update");
+        let mut take = false;
         if !quiet && !update {
             let before = read(&self.key, "DisplayVersion").unwrap_or_default();
             let ask = if renamed {
@@ -141,7 +185,17 @@ impl Place {
             } else {
                 format!("{}\n\n{}", change(&before, tx), tx.data_stays)
             };
-            if say(&ask, MB_OKCANCEL | MB_ICONQUESTION) != IDOK {
+            // Those who chose another shortcut don't need PrtSc
+            let from = old_data.as_ref().unwrap_or(&self.dir);
+            let ini = [INI, OLD_INI].map(|f| from.join(f));
+            let ini = ini.iter().find(|f| f.exists());
+            let wanted = ini.is_none_or(|f| Settings::read(f).hotkey == PRTSC);
+            if wanted && snipping::has_prtsc() {
+                match self::ask(&ask, tx.prtsc_for_us) {
+                    Some(ticked) => take = ticked,
+                    None => return Ok(()),
+                }
+            } else if say(&ask, MB_OKCANCEL | MB_ICONQUESTION) != IDOK {
                 return Ok(());
             }
         }
@@ -171,6 +225,11 @@ impl Place {
         // Only now that everything is in the new place
         if renamed {
             old.retire(old_data.is_some_and(|d| d == old.dir));
+        }
+        if take && snipping::set(false) {
+            snipping::put_number(&self.key, TOOK, 1);
+            // Windows needs a moment to let go of the key
+            std::thread::sleep(Duration::from_millis(400));
         }
         let mut start = std::process::Command::new(&self.exe);
         let news = if update { "--updated" } else { "--installed" };
@@ -271,6 +330,10 @@ impl Place {
         let style = MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2;
         let erase = !quiet && has_data(&self.dir) && say(tx.erase, style) == IDYES;
         self.close(&self.running(false))?;
+        // After closing, or Windows could not have the key back
+        if snipping::number(&self.key, TOOK) == Some(1) && !snipping::has_prtsc() {
+            snipping::set(true);
+        }
         self.unregister();
         if erase {
             recent::erase(&self.dir.join("recent"));

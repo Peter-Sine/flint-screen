@@ -15,6 +15,7 @@ pub mod select;
 pub mod settings;
 pub mod setup;
 pub mod shelf;
+pub mod snipping;
 pub mod spline;
 pub mod ui;
 pub mod update;

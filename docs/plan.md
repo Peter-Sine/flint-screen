@@ -33,6 +33,10 @@
 - **Unsigned program**, PrtSc can be reassigned: both fine for the user.
 - **PrtSc in use by another program**: FlintScreen starts with a free stand-in, says which one, and
   switches to PrtSc within 3 seconds of it becoming free.
+- **PrtSc and Snipping Tool**: setup changes the Windows setting, but only with a box that says so,
+  ticked by default. Updates from inside the program ask nothing, so there a click on the message or
+  in the tray menu does it. Uninstalling undoes it if FlintScreen did it. No keyboard hook: it would
+  see every key, and security software may distrust that.
 - **Name and icon**: FlintScreen, after the PrintScreen key; flint is the stone that strikes a
   spark. It was called Flint up to 0.2, and setup moves an old installation over. The icon is a
   bolt between two crop marks, on yellow so it shows on light and dark taskbars.
