@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.2
+## 0.6.0
 
 - Records videos of an area, a window or a whole screen. Press PrtSc, then R or click "Video", choose what to record and press Enter. PrtSc again stops, and the video is copied, ready to paste.
 - With the sound of the computer and, if you switch it on, the microphone. It is off at every start.
