@@ -1,5 +1,5 @@
-//! Draws the program icon: `cargo run --example icon` writes `assets/icon.ico`, and
-//! `shots/icon.png` to look at.
+//! Draws the program icon: `cargo run --example icon` writes `assets/icon.ico`, the same with a red
+//! dot for the tray while recording as `assets/recording.ico`, and `shots/icon.png` to look at.
 
 use flint_screen::canvas::*;
 use flint_screen::geom::*;
@@ -10,7 +10,7 @@ const TILE: u32 = 0xffc93c;
 const BOLT: &str = "M14 2L4 13.5h7L9 22l11-12.5h-7z";
 const SIZES: [usize; 9] = [16, 20, 24, 28, 32, 40, 48, 64, 256];
 
-fn icon(cv: &Canvas, at: P, n: usize) {
+fn icon(cv: &Canvas, at: P, n: usize, recording: bool) {
     let s = n as f32;
     let k = s / 24.0;
     let tile = r(at.x, at.y, s, s);
@@ -29,27 +29,44 @@ fn icon(cv: &Canvas, at: P, n: usize) {
     ] {
         cv.fill(r(at.x + x, at.y + y, w, h), INK, 1.0);
     }
+    if recording {
+        let c = at + p(17.5, 6.5) * k;
+        cv.dot(c, 6.5 * k, 0xffffff, 1.0);
+        cv.dot(c, 5.3 * k, 0xe5322d, 1.0);
+    }
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let gfx = Gfx::new()?;
+fn write(
+    gfx: &std::rc::Rc<Gfx>,
+    sizes: &[usize],
+    recording: bool,
+    file: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
     // A header, one entry per size, then the pictures
-    let (mut head, mut body) = (vec![0, 0, 1, 0, SIZES.len() as u8, 0], vec![]);
-    for n in SIZES {
+    let (mut head, mut body) = (vec![0, 0, 1, 0, sizes.len() as u8, 0], vec![]);
+    for &n in sizes {
         let area = r(0.0, 0.0, n as f32, n as f32);
-        let mut cv = Canvas::new(&gfx, area)?;
-        cv.draw(area, |cv| icon(cv, P::default(), n));
+        let mut cv = Canvas::new(gfx, area)?;
+        cv.draw(area, |cv| icon(cv, P::default(), n, recording));
         let mut px: Vec<u32> = vec![];
         cv.rows(area, |_, _, row| px.extend_from_slice(row));
         let data = pixels(n, &px);
         head.extend([n as u8, n as u8, 0, 0, 1, 0, 32, 0]);
         head.extend((data.len() as u32).to_le_bytes());
-        head.extend(((6 + 16 * SIZES.len() + body.len()) as u32).to_le_bytes());
+        head.extend(((6 + 16 * sizes.len() + body.len()) as u32).to_le_bytes());
         body.extend(data);
     }
     head.extend(body);
     std::fs::create_dir_all("assets")?;
-    std::fs::write("assets/icon.ico", head)?;
+    std::fs::write(file, head)?;
+    Ok(())
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let gfx = Gfx::new()?;
+    write(&gfx, &SIZES, false, "assets/icon.ico")?;
+    // Only ever in the tray, so without the large ones
+    write(&gfx, &SIZES[..6], true, "assets/recording.ico")?;
 
     let area = r(0.0, 0.0, 1300.0, 300.0);
     let mut cv = Canvas::new(&gfx, area)?;
@@ -59,7 +76,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         for left in [20.0, 670.0] {
             let mut x = left;
             for n in SIZES {
-                icon(cv, p(x, 20.0), n);
+                icon(cv, p(x, 20.0), n, false);
+                if n <= 48 {
+                    icon(cv, p(x, 30.0 + n as f32), n, true);
+                }
                 x += n as f32 + 10.0;
             }
         }

@@ -1,7 +1,12 @@
-//! Choosing what to capture on the frozen screen: click a window or drag an area.
+//! Choosing what to capture on the frozen screen: click a window or drag an area. A switch at the
+//! top decides between a picture and a video.
 
+use crate::aim::RED;
 use crate::canvas::*;
+use crate::editor::Cursor;
 use crate::geom::*;
+use crate::icons;
+use crate::lang::Texts;
 use crate::model::INK;
 use crate::paint;
 use std::rc::Rc;
@@ -10,8 +15,15 @@ use std::rc::Rc;
 const REACH: f32 = 15.0;
 const CELLS: f32 = 2.0 * REACH + 1.0;
 const CELL: f32 = 4.0;
+const SOFT: u32 = 0xe9efed;
+const FONT: f32 = 15.0;
+
+/// Everything besides the pointer that can be seen: what is chosen, whether by dragging, the
+/// scale, the switch, whether it says Video, and which side of it the pointer is on.
+type Look = (R, bool, f32, [R; 2], bool, Option<bool>);
 
 pub struct Select {
+    pub tx: &'static Texts,
     pub frame: Rc<Frame>,
     /// Front to back.
     pub windows: Vec<R>,
@@ -19,19 +31,37 @@ pub struct Select {
     pub screen: R,
     pub k: f32,
     pub mouse: P,
+    /// Record instead of taking a picture.
+    pub video: bool,
     start: Option<P>,
-    seen: Option<(R, P, bool, f32)>,
+    /// The button went down on the switch.
+    switching: bool,
+    /// How wide its two sides are at scale 1.
+    wide: [f32; 2],
+    seen: Option<(P, Look)>,
 }
 
 impl Select {
-    pub fn new(frame: Rc<Frame>, windows: Vec<R>, screen: R, k: f32, mouse: P) -> Select {
+    pub fn new(
+        gfx: &Gfx,
+        tx: &'static Texts,
+        frame: Rc<Frame>,
+        windows: Vec<R>,
+        (screen, k): (R, f32),
+        mouse: P,
+    ) -> Select {
         Select {
+            tx,
             frame,
             windows,
             screen,
             k,
             mouse,
+            video: false,
             start: None,
+            switching: false,
+            // An icon, the word and the key
+            wide: [tx.picture, tx.video].map(|s| gfx.measure(s, FONT, true).x + 65.0),
             seen: None,
         }
     }
@@ -58,14 +88,97 @@ impl Select {
     }
     pub fn down(&mut self, q: P) {
         self.mouse = q;
+        if let Some(video) = self.side_at(q) {
+            // Either side does what the pointer is on
+            self.video = video;
+            self.switching = true;
+            return;
+        }
         self.start = Some(q);
     }
     /// The chosen area, when the button is let go.
     pub fn up(&mut self, q: P) -> Option<R> {
         self.mouse = q;
+        if std::mem::take(&mut self.switching) {
+            return None;
+        }
         self.start?;
         Some(self.area())
     }
+    pub fn cursor(&self) -> Cursor {
+        match self.side_at(self.mouse) {
+            Some(_) => Cursor::Hand,
+            None => Cursor::Hidden,
+        }
+    }
+
+    // ---------- the switch ----------
+
+    /// Picture and Video, side by side at the top of the monitor.
+    fn sides(&self) -> [R; 2] {
+        let (k, s, [a, b]) = (self.k, self.screen, self.wide);
+        let x = s.center().x - (a + b + 2.0) / 2.0 * k;
+        let (y, h) = (s.y + 18.0 * k, 38.0 * k);
+        [
+            r(x.round(), y.round(), (a * k).round(), h.round()),
+            r(
+                (x + (a + 2.0) * k).round(),
+                y.round(),
+                (b * k).round(),
+                h.round(),
+            ),
+        ]
+    }
+    /// The one under the pointer, unless an area is being dragged.
+    fn side_at(&self, q: P) -> Option<bool> {
+        let [a, b] = self.sides();
+        if self.start.is_some() || !a.union(b).grow(4.0 * self.k).has(q) {
+            return None;
+        }
+        Some(q.x >= b.x)
+    }
+    fn look(&self) -> Look {
+        let hot = self.side_at(self.mouse);
+        let dragging = self.dragging();
+        (self.area(), dragging, self.k, self.sides(), self.video, hot)
+    }
+
+    fn paint_switch(&self, cv: &mut Canvas) {
+        let (k, [a, b]) = (self.k, self.sides());
+        let all = a.union(b).grow(4.0 * k);
+        if !cv.shows(all.grow(18.0 * k)) {
+            return;
+        }
+        let hot = self.side_at(self.mouse);
+        // Nearly gone while dragging, to see what is behind
+        let there = if self.dragging() { 0.15 } else { 1.0 };
+        cv.group(all.grow(18.0 * k), there, |cv| {
+            cv.panel(all, 12.0 * k, k);
+            for (b, video) in [(a, false), (b, true)] {
+                let on = video == self.video;
+                let ink = if on { 0xffffff } else { INK };
+                if on {
+                    cv.round(b, 8.0 * k, INK, 1.0);
+                } else if hot == Some(video) {
+                    cv.round(b, 8.0 * k, SOFT, 1.0);
+                }
+                let (icon, name) = match video {
+                    false => (icons::PICTURE, self.tx.picture),
+                    true => (icons::VIDEO, self.tx.video),
+                };
+                let y = b.center().y;
+                icons::draw(cv, icon, p(b.x + 21.0 * k, y), k * 0.83, ink, 1.0);
+                let x = b.x + 37.0 * k;
+                cv.label(name, p(x, y), FONT * k, on, Align::Left, ink);
+                if !on {
+                    let at = p(b.right() - 10.0 * k, y);
+                    cv.label("R", at, 12.0 * k, false, Align::Right, 0x53625f);
+                }
+            }
+        });
+    }
+
+    // ---------- painting ----------
 
     fn cross(&self, q: P) -> [R; 2] {
         let f = self.frame.rect();
@@ -89,18 +202,19 @@ impl Select {
     }
 
     pub fn damage(&mut self) -> Vec<R> {
-        let (area, full) = (self.area(), self.frame.rect());
-        let now = (area, self.mouse, self.dragging(), self.k);
+        let full = self.frame.rect();
+        let now = (self.mouse, self.look());
         let Some(old) = self.seen.replace(now) else {
             return vec![full];
         };
         if old == now {
             return vec![];
         }
-        let mut out = paint::strips(old.0, area, 4.0);
-        if old.2 != now.2 {
-            // The frame around a window is thicker than around a dragged area
-            for b in [old.0, area] {
+        let (was, is) = (old.1, now.1);
+        let mut out = paint::strips(was.0, is.0, 4.0);
+        if was.1 != is.1 || was.4 != is.4 {
+            // The frame around a window is thicker than around a dragged area, and red for videos
+            for b in [was.0, is.0] {
                 let m = 4.0;
                 out.push(r(b.x, b.y, b.w, m));
                 out.push(r(b.x, b.bottom() - m, b.w, m));
@@ -108,7 +222,13 @@ impl Select {
                 out.push(r(b.right() - m, b.y, m, b.h));
             }
         }
-        for (q, k) in [(old.1, old.3), (now.1, now.3)] {
+        let switch = |l: &Look| (l.1, l.3, l.4, l.5);
+        if switch(&was) != switch(&is) {
+            for l in [was, is] {
+                out.push(l.3[0].union(l.3[1]).grow(22.0 * l.2));
+            }
+        }
+        for (q, k) in [(old.0, was.2), (now.0, is.2)] {
             out.extend(self.cross(q));
             out.push(self.loupe(q, k).grow(18.0 * k));
         }
@@ -121,8 +241,17 @@ impl Select {
         let (k, b) = (self.k, self.area());
         paint::backdrop(cv, &self.frame, part, b, 128);
         cv.draw(part, |cv| {
-            let w = if self.dragging() { 1.0 } else { 3.0 };
-            cv.frame(b.grow(-w / 2.0), w, 0xffffff, 1.0);
+            let w = if self.dragging() && !self.video {
+                1.0
+            } else {
+                3.0
+            };
+            let color = if self.video { RED } else { 0xffffff };
+            cv.frame(b.grow(-w / 2.0), w, color, 1.0);
+            self.paint_switch(cv);
+            if self.side_at(self.mouse).is_some() {
+                return;
+            }
             for q in self.cross(self.mouse) {
                 cv.fill(q, 0xffffff, 0.63);
             }

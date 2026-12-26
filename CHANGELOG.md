@@ -2,6 +2,10 @@
 
 ## 0.5.2
 
+- Records videos of an area, a window or a whole screen. Press PrtSc, then R or click "Video", choose what to record and press Enter. PrtSc again stops, and the video is copied, ready to paste.
+- With the sound of the computer and, if you switch it on, the microphone. It is off at every start.
+- Files stay small, and a recording survives a crash. "Smoother video" in the tray menu records 60 pictures a second instead of 30.
+- Videos are with the recent screenshots, and stay until you delete them.
 - Notifications, Task Manager and file properties now say "FlintScreen", not "FlintScreen.exe". After an update, Windows may show the old name once more.
 
 ## 0.5.1

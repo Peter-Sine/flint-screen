@@ -59,7 +59,7 @@ pub static TEXTS: Texts = Texts {
     saved: |file| format!("Сохранено: {file}"),
     not_saved: |why| format!("Не сохранено: {why}"),
 
-    recent: "Последние снимки",
+    recent: "Последние",
     click_to_copy: "Щёлкните, чтобы скопировать",
     open_folder: "Открыть папку",
     undo_delete: "Вернуть удалённый",
@@ -73,6 +73,38 @@ pub static TEXTS: Texts = Texts {
         "янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек",
     ],
 
+    picture: "Снимок",
+    video: "Видео",
+    record: "Записать",
+    stop: "Стоп",
+    pause: "Пауза",
+    go_on: "Дальше",
+    off: "Выкл.",
+    paused: "Пауза",
+    saving: "Сохранение…",
+    play: "Смотреть",
+    megabytes: |n| format!("{} МБ", n.replace('.', ",")),
+    computer_sound: "Звук компьютера",
+    microphone: "Микрофон",
+    is_on: "вкл.",
+    is_off: "выкл.",
+    tip_cancel: "Отмена (Esc)",
+    mic_used: |name| format!("Используется: {name}"),
+    mic_missing: "Микрофон не найден",
+    mic_blocked: "Параметры Windows не разрешают доступ к микрофону",
+    bar_hidden: "Эта панель не попадёт в видео",
+    no_video: |why| format!("Не удалось ничего записать. {why}"),
+    video_cut: |why| {
+        format!("Запись прервалась раньше времени, но до этого места сохранена. {why}")
+    },
+    video_rescued: "Прерванная запись сохранена. Она среди последних снимков и видео.",
+
+    record_video: "Записать видео…",
+    stop_recording: "Остановить запись",
+    smooth_video: "Более плавное видео (60 кадров в секунду)",
+    tray_recording: |key| {
+        format!("FlintScreen ведёт запись. {key} или щелчок по значку остановит её")
+    },
     capture: "Сделать снимок",
     change_shortcut: "Сменить сочетание клавиш…",
     choose_language: "Язык (Language)",
@@ -102,8 +134,8 @@ pub static TEXTS: Texts = Texts {
                      изменилось. Попробуйте позже.",
     check_updates: "Проверять обновления каждый день",
     no_capture: "Не удалось сделать снимок экрана.",
-    no_copy: "Не удалось скопировать этот снимок.",
-    no_open: "Не удалось открыть этот снимок.",
+    no_copy: "Не удалось скопировать.",
+    no_open: "Не удалось открыть.",
 
     press_shortcut: "Нажмите новое сочетание клавиш",
     esc_keeps: |key| format!("Сейчас: {key}. Esc — оставить."),
@@ -140,7 +172,7 @@ pub static TEXTS: Texts = Texts {
              с Windows. Это можно отключить в меню её значка в области уведомлений."
         )
     },
-    data_comes: "Ваши настройки и последние снимки будут перенесены.",
+    data_comes: "Ваши настройки, последние снимки и видео будут перенесены.",
     renamed: |version| {
         format!(
             "Flint теперь называется FlintScreen. Обновить до версии {version}?\n\nВаши настройки и \
@@ -153,7 +185,7 @@ pub static TEXTS: Texts = Texts {
     go_back: |now, to| {
         format!("Установлена более новая версия FlintScreen, {now}. Вернуться к {to}?")
     },
-    data_stays: "Настройки и последние снимки сохранятся.",
+    data_stays: "Настройки, последние снимки и видео сохранятся.",
     setup_unreadable: |why| format!("Не удалось прочитать файл установки. {why}"),
     install_failed: |why| format!("Не удалось установить FlintScreen. {why}"),
     data_failed: |dir, why| {
@@ -166,7 +198,8 @@ pub static TEXTS: Texts = Texts {
     not_installed: "Эта копия FlintScreen не установлена, поэтому удалять нечего. Её файлы можно \
                     просто стереть.",
     uninstall: "Удалить FlintScreen?",
-    erase: "Удалить также настройки FlintScreen и последние снимки?\n\nОтменить это будет нельзя.",
+    erase: "Удалить также настройки FlintScreen, последние снимки и видео?\n\nОтменить это будет \
+            нельзя.",
     delete_failed: |file, why| format!("Не удалось удалить {file}. {why}"),
     uninstalled: "FlintScreen удалён.",
     still_running: "FlintScreen ещё работает. Закройте его через значок в области уведомлений и \

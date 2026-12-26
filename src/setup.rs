@@ -8,6 +8,7 @@
 use crate::app::{MAIN, wide};
 use crate::lang::{Lang, Texts};
 use crate::recent;
+use crate::record;
 use crate::settings::{INI, Settings};
 use crate::snipping::{self, PRTSC};
 use std::ffi::OsString;
@@ -358,11 +359,7 @@ impl Place {
     /// Process id and program of the installed copy if it runs, or of `all` copies.
     fn running(&self, all: bool) -> Vec<(u32, PathBuf)> {
         let mut out = vec![];
-        let mut h = None;
-        while let Ok(next) = unsafe { FindWindowExW(None, h, MAIN, None) } {
-            h = Some(next);
-            let mut pid = 0;
-            unsafe { GetWindowThreadProcessId(next, Some(&mut pid)) };
+        for (_, pid) in windows_of(MAIN).chain(windows_of(record::WINDOW)) {
             let ours = |exe: &PathBuf| all || *exe == self.exe;
             if let Some(exe) = program_of(pid).filter(ours) {
                 out.push((pid, exe));
@@ -371,24 +368,25 @@ impl Place {
         out
     }
 
-    /// Ask them to exit, which also finishes writing screenshots, and wait until they have.
+    /// Ask them to exit, which also finishes writing screenshots and a video, and wait until they
+    /// have.
     fn close(&self, running: &[(u32, PathBuf)]) -> Outcome<()> {
-        let mut h = None;
-        while let Ok(next) = unsafe { FindWindowExW(None, h, MAIN, None) } {
-            h = Some(next);
-            let mut pid = 0;
-            unsafe { GetWindowThreadProcessId(next, Some(&mut pid)) };
+        let recording: Vec<_> = windows_of(record::WINDOW).collect();
+        for (h, pid) in windows_of(MAIN).chain(recording.iter().copied()) {
             if running.iter().any(|r| r.0 == pid) {
-                let _ = unsafe { PostMessageW(Some(next), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+                let _ = unsafe { PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)) };
             }
         }
         for (pid, _) in running {
+            // A long video takes a while to finish
+            let long = recording.iter().any(|r| r.1 == *pid);
+            let wait = if long { 60_000 } else { 10_000 };
             unsafe {
                 // No handle means it is gone already
                 let Ok(p) = OpenProcess(PROCESS_SYNCHRONIZE, false, *pid) else {
                     continue;
                 };
-                let done = WaitForSingleObject(p, 10_000) == WAIT_OBJECT_0;
+                let done = WaitForSingleObject(p, wait) == WAIT_OBJECT_0;
                 let _ = CloseHandle(p);
                 if !done {
                     return Err(self.tx.still_running.into());
@@ -397,6 +395,18 @@ impl Place {
         }
         Ok(())
     }
+}
+
+/// The top windows of a class, and the processes they belong to.
+fn windows_of(class: PCWSTR) -> impl Iterator<Item = (HWND, u32)> {
+    let mut last = None;
+    std::iter::from_fn(move || {
+        let h = unsafe { FindWindowExW(None, last, class, None) }.ok()?;
+        last = Some(h);
+        let mut pid = 0;
+        unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
+        Some((h, pid))
+    })
 }
 
 fn program_of(pid: u32) -> Option<PathBuf> {

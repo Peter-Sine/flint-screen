@@ -61,8 +61,15 @@ fn messages_fit() {
     for lang in LANGS {
         let tx = lang.texts();
         let key = &long.name(tx);
+        // About as long as Windows makes them
+        let reason = "The GPU device instance has been suspended. Use GetDeviceRemovedReason to \
+                      determine the appropriate action.";
         // Windows cuts off longer ones
-        for s in [(tx.tray)(key), (tx.tray_with_recent)(key)] {
+        for s in [
+            (tx.tray)(key),
+            (tx.tray_with_recent)(key),
+            (tx.tray_recording)(key),
+        ] {
             assert!(s.encode_utf16().count() < 128, "{s}");
         }
         for s in [
@@ -76,6 +83,9 @@ fn messages_fit() {
             tx.no_capture.into(),
             tx.no_copy.into(),
             tx.no_open.into(),
+            (tx.no_video)(reason),
+            (tx.video_cut)(reason),
+            tx.video_rescued.into(),
         ] {
             assert!(s.encode_utf16().count() < 256, "{s}");
         }
@@ -123,6 +133,11 @@ fn values_reach_the_message() {
             tx.install_failed,
             tx.start_failed,
             tx.no_folder,
+            tx.megabytes,
+            tx.mic_used,
+            tx.no_video,
+            tx.video_cut,
+            tx.tray_recording,
         ] {
             assert!(f("@1").contains("@1"), "{}", f("@1"));
         }

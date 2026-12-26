@@ -3,7 +3,8 @@
 use crate::canvas::Canvas;
 use crate::capture::bitmap_info;
 use crate::recent::time_name;
-use std::path::PathBuf;
+use std::os::windows::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::BITMAPINFOHEADER;
@@ -15,6 +16,7 @@ use windows::core::*;
 
 const CF_DIB: u32 = 8;
 const CF_UNICODETEXT: u32 = 13;
+const CF_HDROP: u32 = 15;
 
 /// The image as a 24-bit bitmap, the format every Windows program can paste.
 pub fn dib(cv: &mut Canvas) -> Vec<u8> {
@@ -72,6 +74,27 @@ pub fn copy(owner: HWND, cv: &mut Canvas, last: bool) -> Result<()> {
             let f = RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory"));
             let _ = put(f, &0u32.to_le_bytes());
         }
+        let _ = CloseClipboard();
+        done
+    }
+}
+
+/// A file, to paste into a chat, a mail or a folder.
+pub fn copy_file(owner: HWND, file: &Path) -> Result<()> {
+    // Where the names start, then which place it was dropped at, then that they are in Unicode
+    let mut data: Vec<u8> = [20u32, 0, 0, 0, 1]
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    // The list ends with an empty name
+    let names = file.as_os_str().encode_wide().chain([0, 0]);
+    data.extend(names.flat_map(u16::to_le_bytes));
+    open(owner)?;
+    unsafe {
+        let done = EmptyClipboard().and_then(|()| put(CF_HDROP, &data));
+        let how = RegisterClipboardFormatW(w!("Preferred DropEffect"));
+        // Copied, not moved
+        let _ = put(how, &1u32.to_le_bytes());
         let _ = CloseClipboard();
         done
     }

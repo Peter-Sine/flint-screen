@@ -55,6 +55,9 @@ pub struct Settings {
     pub offered: Option<Version>,
     /// There was a message about PrtSc opening the Snipping Tool already.
     pub told_prtsc: bool,
+    /// Videos have the computer's sound, and 60 pictures a second instead of 30.
+    pub sound: bool,
+    pub smooth: bool,
 }
 
 impl Default for Settings {
@@ -70,6 +73,8 @@ impl Default for Settings {
             updates: true,
             offered: None,
             told_prtsc: false,
+            sound: true,
+            smooth: false,
         }
     }
 }
@@ -100,12 +105,14 @@ impl Settings {
 
     fn text(&self) -> String {
         let mut s = format!(
-            "hotkey = {} {}\nrecent = {}\nlanguage = {}\nupdates = {}\n",
+            "hotkey = {} {}\nrecent = {}\nlanguage = {}\nupdates = {}\nsound = {}\nvideo = {}\n",
             self.hotkey.mods,
             self.hotkey.key,
             self.recent,
             self.lang.map_or("windows", Lang::code),
             if self.updates { "on" } else { "off" },
+            if self.sound { "on" } else { "off" },
+            if self.smooth { 60 } else { 30 },
         );
         if let Some(v) = self.offered {
             s += &format!("offered = {v}\n");
@@ -152,6 +159,10 @@ impl Settings {
                 out.lang = v.first().and_then(|s| Lang::from_code(s));
             } else if name.trim() == "updates" {
                 out.updates = v.first() != Some(&"off");
+            } else if name.trim() == "sound" {
+                out.sound = v.first() != Some(&"off");
+            } else if name.trim() == "video" {
+                out.smooth = num(0) == Some(60.0);
             } else if name.trim() == "snipping" {
                 out.told_prtsc = v.first() == Some(&"told");
             } else if name.trim() == "offered" {
@@ -194,6 +205,8 @@ mod tests {
             updates: false,
             offered: Version::parse("0.6.0"),
             told_prtsc: true,
+            sound: false,
+            smooth: true,
             ..Settings::default()
         };
         s.styles.get_mut(Tool::Shape).kind = 4;
@@ -204,6 +217,8 @@ mod tests {
         assert!(!t.updates && t.offered == s.offered && t.offered.is_some());
         assert!(t.told_prtsc && !Settings::parse("").told_prtsc);
         assert!(Settings::parse("").updates);
+        assert!(!t.sound && t.smooth);
+        assert!(Settings::parse("").sound && !Settings::parse("video = x").smooth);
         assert_eq!(Settings::parse("language = windows").lang, None);
         assert_eq!(Settings::parse("language = xx").lang, None);
         let bad = "recent = -5\nrecent = many\nhotkey = 0 65\nArrow = 99 0 0 7 1 e5322d\nShape = x\nCurve = 1 1 0 NaN 1 e5322d\n==";

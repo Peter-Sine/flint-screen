@@ -133,3 +133,27 @@ pub const COLOR: Icon = &[(
 )];
 pub const CLOSE: Icon = &[("M7 7l10 10M17 7L7 17", 0.0, S, 0)];
 pub const CHEVRON: Icon = &[("M7 10l5 5 5-5", 0.0, S, 0)];
+pub const PICTURE: Icon = &[(
+    "M4 8h3l1.5-2.5h7L17 8h3v11H4zM15.3 13A3.3 3.3 0 1 1 8.7 13A3.3 3.3 0 1 1 15.3 13z",
+    0.0,
+    S,
+    0,
+)];
+pub const VIDEO: Icon = &[(
+    "M5 6.5h8a2 2 0 0 1 2 2v7a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2v-7a2 2 0 0 1 2 -2zM15 10.5l6-3v9l-6-3z",
+    0.0,
+    S,
+    0,
+)];
+const SPEAKER: &str = "M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z";
+pub const SOUND: Icon = &[
+    (SPEAKER, 0.0, S, 0),
+    ("M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11", 0.0, S, 0),
+];
+pub const SOUND_OFF: Icon = &[(SPEAKER, 0.0, S, 0), ("M16 9.5l5 5M21 9.5l-5 5", 0.0, S, 0)];
+const MICROPHONE: &str =
+    "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1 -6 0v-5a3 3 0 0 1 3 -3zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3";
+pub const MIC: Icon = &[(MICROPHONE, 0.0, S, 0)];
+pub const MIC_OFF: Icon = &[(MICROPHONE, 0.0, S, 0), ("M4 3l16 18", 0.0, S, 0)];
+pub const PAUSE: Icon = &[("M8.5 5.5v13M15.5 5.5v13", 0.0, 3.0, 0)];
+pub const PLAY: Icon = &[("M8 5l11 7-11 7z", 1.0, S, 0)];

@@ -46,7 +46,7 @@ pub static TEXTS: Texts = Texts {
     saved: |file| format!("Saved to {file}"),
     not_saved: |why| format!("Not saved: {why}"),
 
-    recent: "Recent screenshots",
+    recent: "Recent",
     click_to_copy: "Click to copy",
     open_folder: "Open folder",
     undo_delete: "Undo delete",
@@ -60,6 +60,34 @@ pub static TEXTS: Texts = Texts {
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ],
 
+    picture: "Picture",
+    video: "Video",
+    record: "Record",
+    stop: "Stop",
+    pause: "Pause",
+    go_on: "Go on",
+    off: "Off",
+    paused: "Paused",
+    saving: "Saving…",
+    play: "Play",
+    megabytes: |n| format!("{n} MB"),
+    computer_sound: "Computer sound",
+    microphone: "Microphone",
+    is_on: "on",
+    is_off: "off",
+    tip_cancel: "Cancel (Esc)",
+    mic_used: |name| format!("Using {name}"),
+    mic_missing: "No microphone found",
+    mic_blocked: "Windows settings don't allow using the microphone",
+    bar_hidden: "This bar is not in the video",
+    no_video: |why| format!("Nothing could be recorded. {why}"),
+    video_cut: |why| format!("The recording ended early, but is saved up to there. {why}"),
+    video_rescued: "A recording that was interrupted is saved with the recent ones.",
+
+    record_video: "Record video…",
+    stop_recording: "Stop recording",
+    smooth_video: "Smoother video (60 pictures a second)",
+    tray_recording: |key| format!("FlintScreen is recording. {key} or a click here stops it"),
     capture: "Capture",
     change_shortcut: "Change shortcut…",
     choose_language: "Language",
@@ -82,8 +110,8 @@ pub static TEXTS: Texts = Texts {
                      Try again later.",
     check_updates: "Check for updates daily",
     no_capture: "The screen could not be captured.",
-    no_copy: "That screenshot could not be copied.",
-    no_open: "That screenshot could not be opened.",
+    no_copy: "That could not be copied.",
+    no_open: "That could not be opened.",
 
     press_shortcut: "Press the new capture shortcut",
     esc_keeps: |key| format!("Now: {key}. Esc keeps it."),
@@ -120,7 +148,7 @@ pub static TEXTS: Texts = Texts {
              can turn off in its tray menu."
         )
     },
-    data_comes: "Your settings and recent screenshots come along.",
+    data_comes: "Your settings, recent screenshots and videos come along.",
     renamed: |version| {
         format!(
             "Flint is now called FlintScreen. Update to {version}?\n\nYour settings and recent \
@@ -131,7 +159,7 @@ pub static TEXTS: Texts = Texts {
     update_from: |from, to| format!("Update FlintScreen {from} to {to}?"),
     again: |version| format!("FlintScreen {version} is already installed. Install it again?"),
     go_back: |now, to| format!("FlintScreen {now} is installed, which is newer. Go back to {to}?"),
-    data_stays: "Settings and recent screenshots stay.",
+    data_stays: "Settings, recent screenshots and videos stay.",
     setup_unreadable: |why| format!("Setup can't be read. {why}"),
     install_failed: |why| format!("FlintScreen could not be installed. {why}"),
     data_failed: |dir, why| {
@@ -146,7 +174,8 @@ pub static TEXTS: Texts = Texts {
     not_installed: "This copy of FlintScreen is not installed, so there is nothing to uninstall. \
                     Its files can simply be deleted.",
     uninstall: "Uninstall FlintScreen?",
-    erase: "Also delete your FlintScreen settings and recent screenshots?\n\nThis can't be undone.",
+    erase: "Also delete your FlintScreen settings, recent screenshots and videos?\n\nThis can't be \
+            undone.",
     delete_failed: |file, why| format!("{file} could not be deleted. {why}"),
     uninstalled: "FlintScreen is uninstalled.",
     still_running: "FlintScreen is still running. Exit it from its tray icon, then try again.",

@@ -1,6 +1,6 @@
 # FlintScreen
 
-A lightning-fast screenshot and annotation tool for Windows 11. Press PrtSc, pick a window or an
+A lightning-fast screenshot, annotation and screen recording tool for Windows 11. Press PrtSc, pick a window or an
 area, and it is on the clipboard before you let go of the mouse. Every edit after that is too.
 
 ![Capturing part of a chart, adding an arrow and a note, and pasting it into a chat](docs/demo.gif)
@@ -9,10 +9,13 @@ area, and it is on the clipboard before you let go of the mouse. Every edit afte
   framework underneath, about 1 MB in size and 30 MB of memory while it waits.
 - **Edits in place**: arrows, curves, shapes, highlighter, text, numbered steps, pixelation and
   crop. Hold the right button for a ring with all tools and styles.
+- **Videos too**: press R after PrtSc to record an area, a window or a whole screen, with the sound of
+  the computer and your microphone. Small MP4 files, copied and ready to paste when you stop. Recording
+  runs in a separate process, so it costs screenshots nothing.
 - **Recent screenshots**: press PrtSc twice for the last 50, to copy, open or go on editing.
 - **English and Russian** (from version 0.4): follows Windows, or choose in the tray menu.
 - **Updates**: offered in the tray menu, and installed only when you click.
-- Still pictures only, no video. Your screenshots never leave your computer.
+- Your screenshots and videos never leave your computer.
 
 ![Annotating a screenshot in place](docs/editor.png)
 
@@ -45,7 +48,9 @@ newer setup file once.
 
 | Key | What |
 |---|---|
-| PrtSc | capture; twice for recent screenshots |
+| PrtSc | capture; twice for recent screenshots; stops a recording |
+| R | picture or video, while choosing what to capture |
+| Enter, S, M, Esc | record, computer sound, microphone, cancel, before recording a video |
 | A S R H T N B C | arrow, curve, shape, highlight, text, step, pixelate, crop |
 | Right button | ring with tools, or styles on an annotation |
 | Scroll, Shift+scroll | size, opacity |

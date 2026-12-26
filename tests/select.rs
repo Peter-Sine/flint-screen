@@ -2,13 +2,35 @@ mod common;
 use common::*;
 use flint_screen::canvas::*;
 use flint_screen::clip;
+use flint_screen::editor::Cursor;
 use flint_screen::geom::*;
+use flint_screen::lang::*;
 use flint_screen::select::Select;
 
 fn select(gfx: &std::rc::Rc<Gfx>) -> Select {
     let f = frame(gfx, 1280.0, 800.0);
     let windows = vec![r(50.0, 50.0, 300.0, 200.0), r(100.0, 100.0, 700.0, 500.0)];
-    Select::new(f, windows, r(0.0, 0.0, 1280.0, 800.0), 1.0, p(640.0, 400.0))
+    let tx = Lang::English.texts();
+    let screen = r(0.0, 0.0, 1280.0, 800.0);
+    Select::new(gfx, tx, f, windows, (screen, 1.0), p(640.0, 400.0))
+}
+
+#[test]
+fn a_click_on_the_switch_chooses_video_and_nothing_else() {
+    let gfx = Gfx::new().unwrap();
+    let mut s = select(&gfx);
+    let (picture, video) = (p(600.0, 37.0), p(700.0, 37.0));
+    for (at, want) in [(video, true), (video, true), (picture, false)] {
+        s.down(at);
+        assert_eq!((s.up(at), s.video), (None, want));
+        assert_eq!(s.cursor(), Cursor::Hand);
+    }
+    // While dragging it is not in the way
+    s.down(p(300.0, 300.0));
+    s.moved(video);
+    assert_eq!(s.cursor(), Cursor::Hidden);
+    assert_eq!(s.up(video), Some(r(300.0, 37.0, 401.0, 264.0)));
+    assert!(!s.video);
 }
 
 #[test]
@@ -47,13 +69,18 @@ fn only_what_changed_is_repainted() {
         (1270, 790),
         (5, 5),
         (700, 20),
+        (600, 30),
         (30, 700),
     ];
-    for round in 0..2 {
+    for round in 0..3 {
         for (i, (x, y)) in path.into_iter().enumerate() {
             s.moved(p(x as f32, y as f32));
             if round == 1 && i == 1 {
                 s.down(s.mouse);
+            }
+            // As with the key, at a different place each time
+            if round == 2 && i % 2 == 0 {
+                s.video = !s.video;
             }
             s.damage().iter().for_each(|q| s.paint(&mut cv, *q));
             let mut fresh = Canvas::new(&gfx, all).unwrap();
@@ -68,6 +95,11 @@ fn only_what_changed_is_repainted() {
         }
     }
     cv.save_png("shots/7-select.png").unwrap();
+    let mut s = select(&gfx);
+    s.video = true;
+    s.moved(p(300.0, 420.0));
+    s.paint(&mut cv, all);
+    cv.save_png("shots/7-select-video.png").unwrap();
 }
 
 #[test]

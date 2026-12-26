@@ -1,6 +1,7 @@
-//! The panel with the last screenshots: a grid to copy, edit, open or delete them from.
+//! The panel with the last screenshots and videos: a grid to copy, edit, open or delete them from.
 //! Like the editor it knows nothing about windows.
 
+use crate::bar::{clock, megabytes};
 use crate::canvas::*;
 use crate::editor::{Mods, vk};
 use crate::geom::*;
@@ -114,6 +115,9 @@ impl Shelf {
     pub fn name(&self) -> Option<&str> {
         self.entries.get(self.sel).map(|e| e.name.as_str())
     }
+    fn is_video(&self, i: usize) -> bool {
+        self.entries.get(i).is_some_and(|e| e.video.is_some())
+    }
     /// Take the selected one off the list.
     pub fn drop_selected(&mut self) {
         if self.sel < self.entries.len() {
@@ -171,14 +175,19 @@ impl Shelf {
         let mut x = c.x + 4.0 * k;
         let mut out = vec![];
         let bin = r(c.right() - 32.0 * k, y, 28.0 * k, h);
-        let all = [
-            (Act::Copy, icons::DUPLICATE, self.tx.copy),
-            (Act::Edit, icons::EDIT, self.tx.edit),
-            (Act::Open, icons::OPEN, self.tx.open),
-        ];
+        let copy = (Act::Copy, icons::DUPLICATE, self.tx.copy);
+        let all: &[_] = if self.is_video(self.sel) {
+            &[copy, (Act::Open, icons::PLAY, self.tx.play)]
+        } else {
+            &[
+                copy,
+                (Act::Edit, icons::EDIT, self.tx.edit),
+                (Act::Open, icons::OPEN, self.tx.open),
+            ]
+        };
         let bare = (ICON + 14.0) * k;
         let wide = |name| self.gfx.measure(name, SMALL * k, false).x + bare;
-        for (i, (act, icon, name)) in all.into_iter().enumerate() {
+        for (i, (act, icon, name)) in all.iter().copied().enumerate() {
             let after = (all.len() - 1 - i) as f32 * bare;
             // In a language where they all fit, they all have their word
             let full: f32 = all[i..].iter().map(|b| wide(b.2)).sum();
@@ -257,6 +266,8 @@ impl Shelf {
             _ => {
                 return match u8::try_from(key).map_or('\0', char::from) {
                     'C' => Some(Act::Copy),
+                    // There is nothing to edit in a video
+                    'E' | 'P' if !m.ctrl && self.is_video(self.sel) => Some(Act::Open),
                     'E' if !m.ctrl => Some(Act::Edit),
                     'O' if !m.ctrl => Some(Act::Open),
                     _ => None,
@@ -341,6 +352,7 @@ impl Shelf {
     fn hint(&self) -> &'static str {
         match self.hot {
             Some(Act::Edit) => self.tx.edit,
+            Some(Act::Open) if self.is_video(self.sel) => self.tx.play,
             Some(Act::Open) => self.tx.open,
             Some(Act::Delete) => self.tx.delete,
             _ => self.tx.click_to_copy,
@@ -368,6 +380,9 @@ impl Shelf {
             // White screenshots need an edge
             cv.frame(r(at.x, at.y, w, h).meet(well).grow(-0.5), 1.0, 0, 0.14);
         }
+        if let Some((seconds, _)) = e.video {
+            self.paint_length(cv, well, seconds);
+        }
         if self.copied == Some(i) {
             cv.fill(well, INK, 0.72);
             cv.label(
@@ -383,7 +398,10 @@ impl Shelf {
         if !on {
             let at = p(c.x + 8.0 * k, y);
             cv.label(&e.when, at, 14.0 * k, false, Align::Left, INK);
-            let s = format!("{} × {}", e.size.0, e.size.1);
+            let s = match e.video {
+                Some((_, bytes)) => megabytes(bytes, self.tx),
+                None => format!("{} × {}", e.size.0, e.size.1),
+            };
             let at = p(c.right() - 8.0 * k, y);
             cv.label(&s, at, 13.0 * k, false, Align::Right, MUTE);
             return;
@@ -394,6 +412,19 @@ impl Shelf {
             }
             self.button(cv, icon, name, b, 0xffffff);
         }
+    }
+
+    /// A sign on a video, with its length.
+    fn paint_length(&self, cv: &Canvas, well: R, seconds: u64) {
+        let (k, s) = (self.k, clock(seconds));
+        let w = self.gfx.measure(&s, SMALL * k, false).x + 26.0 * k;
+        let b = r(well.x + 6.0 * k, well.bottom() - 28.0 * k, w, 22.0 * k);
+        cv.round(b, 5.0 * k, INK, 1.0);
+        let (x, y) = (b.x + 6.0 * k, b.center().y);
+        let sign = [p(x, y - 5.0 * k), p(x + 9.0 * k, y), p(x, y + 5.0 * k)];
+        cv.fill_poly(&sign, 0xffffff, 1.0);
+        let at = p(x + 14.0 * k, y);
+        cv.label(&s, at, SMALL * k, false, Align::Left, 0xffffff);
     }
 
     /// An icon and a word next to it.

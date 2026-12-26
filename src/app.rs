@@ -1,6 +1,7 @@
 //! The running program: tray icon, hotkey and the windows, and moving between
 //! idle, choosing an area, the "Copied" chip and the editor.
 
+use crate::bar::{clock, megabytes};
 use crate::canvas::*;
 use crate::capture::{self, Grabber};
 use crate::clip;
@@ -10,14 +11,17 @@ use crate::image::Image;
 use crate::lang::*;
 use crate::model::*;
 use crate::paint;
-use crate::recent::{Shot, Store, Work};
+use crate::recent::{self, Shot, Store, Work};
+use crate::record;
 use crate::select::Select;
 use crate::settings::*;
 use crate::setup;
 use crate::shelf::{self, Act, Shelf};
+use crate::sink;
 use crate::snipping::{self, PRTSC};
 use crate::update::{self, Version};
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::*;
@@ -40,6 +44,8 @@ const HOTKEY: i32 = 1;
 const TIMER: usize = 1;
 const RETRY: usize = 2;
 const UPDATES: usize = 3;
+/// How long starting to record may take.
+const RECORDER: usize = 4;
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 /// In the bindings this sits behind the whole of common controls.
 const WM_MOUSELEAVE: u32 = 0x02a3;
@@ -57,13 +63,38 @@ const M_RECENT: usize = 5;
 const M_UPDATE: usize = 6;
 const M_UPDATES: usize = 7;
 const M_PRTSC: usize = 8;
+const M_RECORD: usize = 9;
+const M_SMOOTH: usize = 10;
+const M_STOP: usize = 11;
 /// The language of Windows; after it those of `LANGS`.
-const M_LANG: usize = 10;
+const M_LANG: usize = 20;
 
 enum Stage {
     Idle,
     Select(Select),
     Edit(Box<Editor>),
+    /// Still showing the frozen screen, until the recorder shows the area.
+    Wait,
+}
+
+/// The process that records, from choosing Video until the video is saved.
+struct Recorder {
+    id: usize,
+    name: String,
+    /// Where it listens, once it does.
+    window: Option<HWND>,
+    /// What to record, until it has been told.
+    area: Option<R>,
+    phase: Phase,
+}
+#[derive(Clone, Copy, PartialEq)]
+enum Phase {
+    /// Nothing was chosen yet.
+    Starting,
+    /// It shows the area.
+    Ready,
+    Recording,
+    Stopping,
 }
 
 struct App {
@@ -80,6 +111,13 @@ struct App {
     /// The last capture, for as long as the chip offers to edit it.
     last: Option<Box<Editor>>,
     chip_canvas: Option<Canvas>,
+    /// What the chip offers to play instead.
+    video: Option<PathBuf>,
+    recorder: Option<Recorder>,
+    /// How many there have been, to know the messages of an earlier one.
+    recordings: usize,
+    /// The next capture is to be a video.
+    record_next: bool,
     /// The last screenshots, unless switched off.
     store: Option<Store>,
     shelf_window: HWND,
@@ -104,6 +142,8 @@ struct App {
     edited: bool,
     cursor: Cursor,
     tray: HICON,
+    /// With a red dot.
+    tray_recording: HICON,
     taskbar_created: u32,
     /// A newer version, and when it was last looked for.
     offer: Option<Version>,
@@ -135,7 +175,7 @@ fn mods() -> Mods {
         ctrl: down(VK_CONTROL) && !down(VK_MENU),
     }
 }
-fn pointer() -> P {
+pub(crate) fn pointer() -> P {
     let mut q = POINT::default();
     let _ = unsafe { GetCursorPos(&mut q) };
     p(q.x as f32, q.y as f32)
@@ -146,7 +186,7 @@ fn at(l: LPARAM) -> P {
 }
 
 /// Copy part of a canvas to a window whose top left corner is the canvas's.
-fn blit(cv: &mut Canvas, dc: HDC, b: R) {
+pub(crate) fn blit(cv: &mut Canvas, dc: HDC, b: R) {
     let b = b.outward().meet(cv.rect());
     if b.is_empty() {
         return;
@@ -180,6 +220,25 @@ fn blit(cv: &mut Canvas, dc: HDC, b: R) {
     }
 }
 
+pub(crate) fn show_cursor(c: Cursor) {
+    let id = match c {
+        Cursor::Hidden => {
+            unsafe { SetCursor(None) };
+            return;
+        }
+        Cursor::Arrow => IDC_ARROW,
+        Cursor::Cross => IDC_CROSS,
+        Cursor::Move => IDC_SIZEALL,
+        Cursor::Hand => IDC_HAND,
+        Cursor::Text => IDC_IBEAM,
+        Cursor::SizeNS => IDC_SIZENS,
+        Cursor::SizeWE => IDC_SIZEWE,
+        Cursor::SizeNWSE => IDC_SIZENWSE,
+        Cursor::SizeNESW => IDC_SIZENESW,
+    };
+    unsafe { SetCursor(LoadCursorW(None, id).ok()) };
+}
+
 impl App {
     fn mark(&mut self, what: &'static str) {
         let ms = self.started.elapsed().as_secs_f64() * 1e3;
@@ -189,9 +248,10 @@ impl App {
     // ---------- the overlay ----------
 
     fn start_capture(&mut self) {
-        if !matches!(self.stage, Stage::Idle) {
+        if !matches!(self.stage, Stage::Idle) || self.busy_recording() {
             return;
         }
+        self.dismiss_recorder();
         self.started = Instant::now();
         self.times.clear();
         self.hide_chip();
@@ -209,9 +269,19 @@ impl App {
         self.mark("captured");
         let mouse = pointer();
         let (screen, k) = capture::monitor_at(mouse);
-        self.stage = Stage::Select(Select::new(Rc::new(frame), windows, screen, k, mouse));
-        self.cursor = Cursor::Hidden;
+        let mut s = Select::new(
+            &self.gfx,
+            self.tx,
+            Rc::new(frame),
+            windows,
+            (screen, k),
+            mouse,
+        );
+        s.video = std::mem::take(&mut self.record_next);
+        self.cursor = s.cursor();
+        self.stage = Stage::Select(s);
         self.reveal_overlay();
+        self.prepare_recorder();
     }
 
     /// Everything about the overlay that doesn't need the picture. It stays invisible (cloaked).
@@ -246,13 +316,17 @@ impl App {
             let _ = ShowWindow(self.overlay, SW_HIDE);
         }
         self.grabber.trim();
+        // Picture after all, or nothing
+        if (self.recorder.as_ref()).is_some_and(|r| r.phase == Phase::Starting) {
+            self.dismiss_recorder();
+        }
     }
 
     /// Redraw what changed.
     fn repaint(&mut self, show: bool) {
         let Some(cv) = &mut self.canvas else { return };
         let dirty = match &mut self.stage {
-            Stage::Idle => return,
+            Stage::Idle | Stage::Wait => return,
             Stage::Select(s) => {
                 let d = s.damage();
                 d.iter().for_each(|q| s.paint(cv, *q));
@@ -281,22 +355,7 @@ impl App {
     }
 
     fn set_cursor(&self) {
-        let id = match self.cursor {
-            Cursor::Hidden => {
-                unsafe { SetCursor(None) };
-                return;
-            }
-            Cursor::Arrow => IDC_ARROW,
-            Cursor::Cross => IDC_CROSS,
-            Cursor::Move => IDC_SIZEALL,
-            Cursor::Hand => IDC_HAND,
-            Cursor::Text => IDC_IBEAM,
-            Cursor::SizeNS => IDC_SIZENS,
-            Cursor::SizeWE => IDC_SIZEWE,
-            Cursor::SizeNWSE => IDC_SIZENWSE,
-            Cursor::SizeNESW => IDC_SIZENESW,
-        };
-        unsafe { SetCursor(LoadCursorW(None, id).ok()) };
+        show_cursor(self.cursor);
     }
 
     /// An area was chosen: copy it at once, then offer to edit it.
@@ -304,6 +363,9 @@ impl App {
         let Stage::Select(s) = std::mem::replace(&mut self.stage, Stage::Idle) else {
             return;
         };
+        if s.video {
+            return self.aim_recorder(area);
+        }
         self.started = Instant::now();
         self.times.clear();
         let doc = Doc {
@@ -378,6 +440,14 @@ impl App {
     fn open_shelf(&mut self) {
         let Some(store) = &self.store else { return };
         if !matches!(self.stage, Stage::Idle) || self.shelf.is_some() {
+            return;
+        }
+        if self
+            .recorder
+            .as_ref()
+            .is_some_and(|r| r.phase == Phase::Ready)
+        {
+            // The area lies over everything
             return;
         }
         store.flush();
@@ -473,11 +543,15 @@ impl App {
                 }
             }
             (Act::Copy, Some(n)) => {
-                let picture = store.image(&self.gfx.wic, &n);
-                if self.copy(
-                    picture.and_then(|i| canvas_of(&self.gfx, &i)).as_mut(),
-                    true,
-                ) {
+                let file = store.file(&n);
+                let done = if is_video(&file) {
+                    clip::copy_file(self.main, &file).is_ok()
+                } else {
+                    let picture = store.image(&self.gfx.wic, &n);
+                    let mut picture = picture.and_then(|i| canvas_of(&self.gfx, &i));
+                    self.copy(picture.as_mut(), true)
+                };
+                if done {
                     if let Some(s) = &mut self.shelf {
                         s.copied = Some(s.sel);
                     }
@@ -537,6 +611,11 @@ impl App {
 
     /// After every event in the overlay: do what the editor asks and show the result.
     fn settle(&mut self) {
+        if let Stage::Select(s) = &self.stage {
+            self.cursor = s.cursor();
+            self.set_cursor();
+            self.prepare_recorder();
+        }
         let Stage::Edit(e) = &mut self.stage else {
             return self.repaint(true);
         };
@@ -626,19 +705,28 @@ impl App {
 
     fn show_chip(&mut self, near: P, copied: bool) {
         let Some(e) = &self.last else { return };
-        let (screen, k) = capture::monitor_at(near);
-        let mut small = Image::default();
         let c = e.doc.crop;
-        if let Some(mut cv) = output(e) {
-            small = cv.image().shrink(96.0 * k, 54.0 * k);
-        }
+        let picture = output(e).map(|mut cv| cv.image());
+        let size = format!("{} × {}", c.w, c.h);
+        self.show_chip_with(near, copied, picture, &size, self.tx.edit, 5000);
+    }
+    fn show_chip_with(
+        &mut self,
+        near: P,
+        copied: bool,
+        picture: Option<Image>,
+        size: &str,
+        name: &str,
+        ms: u32,
+    ) {
+        let (screen, k) = capture::monitor_at(near);
+        let small = picture.map_or_else(Image::default, |i| i.shrink(96.0 * k, 54.0 * k));
         let (tw, th) = (small.w as f32, small.h as f32);
         let tx = self.tx;
         let title = if copied { tx.copied } else { tx.not_copied };
-        let size = format!("{} × {}", c.w, c.h);
         let g = &self.gfx;
-        let text = (g.measure(title, 15.0 * k, true).x).max(g.measure(&size, 15.0 * k, false).x);
-        let button = g.measure(tx.edit, 15.0 * k, true).x + 28.0 * k;
+        let text = (g.measure(title, 15.0 * k, true).x).max(g.measure(size, 15.0 * k, false).x);
+        let button = g.measure(name, 15.0 * k, true).x + 28.0 * k;
         let w = (8.0 * k + tw + 10.0 * k + text + 14.0 * k + button + 8.0 * k).ceil();
         let h = (th + 16.0 * k).max(56.0 * k).ceil();
         let x = (near.x + 14.0 * k)
@@ -658,7 +746,7 @@ impl App {
             let mid = area.center().y;
             let at = |dy: f32| p(x, mid + dy * k);
             cv.label(title, at(-10.0), 15.0 * k, true, Align::Left, INK);
-            cv.label(&size, at(10.0), 15.0 * k, false, Align::Left, 0x53625f);
+            cv.label(size, at(10.0), 15.0 * k, false, Align::Left, 0x53625f);
             let b = r(
                 area.right() - 8.0 * k - button,
                 mid - 20.0 * k,
@@ -666,7 +754,7 @@ impl App {
                 40.0 * k,
             );
             cv.round(b, 8.0 * k, INK, 1.0);
-            cv.label(tx.edit, b.center(), 15.0 * k, true, Align::Center, 0xffffff);
+            cv.label(name, b.center(), 15.0 * k, true, Align::Center, 0xffffff);
         });
         let thumb = r(area.x + 8.0 * k, area.center().y - th / 2.0, tw, th);
         let thumb = r(thumb.x.round(), thumb.y.round(), tw, th);
@@ -677,11 +765,12 @@ impl App {
             let (x, y, w, h) = (area.x as i32, area.y as i32, w as i32, h as i32);
             let _ = SetWindowPos(self.chip, Some(HWND_TOPMOST), x, y, w, h, flags);
             let _ = InvalidateRect(Some(self.chip), None, false);
-            SetTimer(Some(self.chip), TIMER, 5000, None);
+            SetTimer(Some(self.chip), TIMER, ms, None);
         }
     }
     fn hide_chip(&mut self) {
         self.chip_canvas = None;
+        self.video = None;
         unsafe {
             let _ = KillTimer(Some(self.chip), TIMER);
             let _ = ShowWindow(self.chip, SW_HIDE);
@@ -689,6 +778,9 @@ impl App {
     }
 
     fn hotkey_pressed(&mut self) {
+        if self.busy_recording() {
+            return self.stop_recording();
+        }
         match &self.stage {
             // Pressed twice: not a new one but the recent ones
             Stage::Select(s) if !s.dragging() && self.store.is_some() => {
@@ -698,6 +790,174 @@ impl App {
             Stage::Idle if self.last.is_some() => self.edit_last(),
             _ => self.start_capture(),
         }
+    }
+
+    // ---------- recording ----------
+
+    /// Start the process that records as soon as Video is chosen, so that it is ready in time.
+    fn prepare_recorder(&mut self) {
+        let video = matches!(&self.stage, Stage::Select(s) if s.video);
+        if !video || self.recorder.is_some() {
+            return;
+        }
+        self.recordings += 1;
+        let id = self.recordings;
+        let name = match &self.store {
+            Some(s) => s.new_name(),
+            None => recent::time_name(),
+        };
+        let key = self.active.map(|h| h.name(self.tx)).unwrap_or_default();
+        record::launch(self.main, id, name.clone(), key);
+        self.recorder = Some(Recorder {
+            id,
+            name,
+            window: None,
+            area: None,
+            phase: Phase::Starting,
+        });
+    }
+    /// Not needed any more. If it is still starting it is told once it says hello.
+    fn dismiss_recorder(&mut self) {
+        if let Some(h) = self.recorder.take().and_then(|r| r.window) {
+            let _ = unsafe { PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+        }
+    }
+    /// The area to record was chosen. It stays on the screen until the recorder shows it.
+    fn aim_recorder(&mut self, area: R) {
+        let Some(rec) = &mut self.recorder else {
+            return self.close_overlay();
+        };
+        rec.area = Some(area);
+        self.stage = Stage::Wait;
+        unsafe { SetTimer(Some(self.main), RECORDER, 8000, None) };
+        self.tell_recorder();
+    }
+    fn tell_recorder(&mut self) {
+        let Some(rec) = &mut self.recorder else {
+            return;
+        };
+        if let Some(h) = rec.window
+            && let Some(a) = rec.area.take()
+        {
+            unsafe {
+                // It takes the keyboard for Enter and Esc
+                let mut pid = 0;
+                GetWindowThreadProcessId(h, Some(&mut pid));
+                let _ = AllowSetForegroundWindow(pid);
+                let at = WPARAM(record::pack(p(a.x, a.y)) as usize);
+                let size = LPARAM(record::pack(p(a.w, a.h)));
+                let _ = PostMessageW(Some(h), record::SHOW, at, size);
+            }
+        }
+    }
+    fn busy_recording(&self) -> bool {
+        let phase = self.recorder.as_ref().map(|r| r.phase);
+        matches!(phase, Some(Phase::Recording | Phase::Stopping))
+    }
+    fn stop_recording(&mut self) {
+        if let Some(rec) = &mut self.recorder
+            && rec.phase == Phase::Recording
+            && let Some(h) = rec.window
+        {
+            rec.phase = Phase::Stopping;
+            let _ = unsafe { PostMessageW(Some(h), record::STOP, WPARAM(0), LPARAM(0)) };
+        }
+    }
+
+    /// Something from the process that records. `id` says which one, as there may have been others.
+    fn recorder_says(&mut self, what: u32, id: usize, more: isize) {
+        if what == record::RESCUED {
+            return self.notify(self.tx.video_rescued);
+        }
+        let known = self.recorder.as_ref().is_some_and(|r| r.id == id);
+        let Some(rec) = self.recorder.as_mut().filter(|_| known) else {
+            if what == record::HELLO {
+                let h = HWND(std::ptr::with_exposed_provenance_mut(more as usize));
+                let _ = unsafe { PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+            }
+            return;
+        };
+        match what {
+            record::HELLO => {
+                rec.window = Some(HWND(std::ptr::with_exposed_provenance_mut(more as usize)));
+                self.tell_recorder();
+            }
+            record::SHOWN => {
+                rec.phase = Phase::Ready;
+                self.end_wait();
+            }
+            record::ACTIVE => {
+                rec.phase = Phase::Recording;
+                self.add_tray();
+            }
+            record::SOUND => {
+                self.settings.sound = more != 0;
+                self.settings.save();
+            }
+            record::CUT => {
+                let why = record::reason(more);
+                self.notify(&(self.tx.video_cut)(&why));
+            }
+            record::FAILED => {
+                let why = record::reason(more);
+                self.recorder = None;
+                self.add_tray();
+                self.notify(&(self.tx.no_video)(&why));
+            }
+            record::DONE => {
+                let name = std::mem::take(&mut rec.name);
+                self.recorder = None;
+                self.add_tray();
+                self.show_video(&name, record::unpack(more));
+            }
+            // Without having said anything: cancelled, or it was stopped from outside
+            record::GONE => {
+                let failed = rec.phase == Phase::Starting;
+                self.recorder = None;
+                self.end_wait();
+                if let Stage::Select(s) = &mut self.stage {
+                    // Or it would be started again and again
+                    s.video = false;
+                    self.settle();
+                }
+                self.add_tray();
+                record::launch_rescue(self.main);
+                if failed {
+                    self.notify(&(self.tx.no_video)(""));
+                }
+            }
+            _ => {}
+        }
+    }
+    fn end_wait(&mut self) {
+        let _ = unsafe { KillTimer(Some(self.main), RECORDER) };
+        if matches!(self.stage, Stage::Wait) {
+            self.close_overlay();
+        }
+    }
+    /// The recorder doesn't answer.
+    fn give_up_waiting(&mut self) {
+        self.dismiss_recorder();
+        self.end_wait();
+        self.notify(&(self.tx.no_video)(""));
+    }
+
+    /// A video is ready: copy it, and offer to play it.
+    fn show_video(&mut self, name: &str, near: P) {
+        let files = record::files(&self.settings, name);
+        let copied = clip::copy_file(self.main, &files.done).is_ok();
+        let picture = Image::load(&self.gfx.wic, &files.thumb.to_string_lossy()).ok();
+        if self.store.is_none() {
+            // Nothing else will show it
+            let _ = std::fs::remove_file(&files.thumb);
+        }
+        let seconds = sink::length(&files.done).unwrap_or_default().round() as u64;
+        let bytes = files.done.metadata().map_or(0, |m| m.len());
+        let size = format!("{}, {}", clock(seconds), megabytes(bytes, self.tx));
+        self.last = None;
+        self.close_shelf();
+        self.show_chip_with(near, copied, picture, &size, self.tx.play, 9000);
+        self.video = Some(files.done);
     }
 
     // ---------- hotkey and tray ----------
@@ -821,8 +1081,14 @@ impl App {
         let mut d = self.tray_data();
         d.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         d.uCallbackMessage = TRAY;
-        d.hIcon = self.tray;
+        let recording = self.busy_recording();
+        d.hIcon = if recording {
+            self.tray_recording
+        } else {
+            self.tray
+        };
         let tip = match self.active {
+            Some(h) if recording => (self.tx.tray_recording)(&h.name(self.tx)),
             Some(h) if self.store.is_some() => (self.tx.tray_with_recent)(&h.name(self.tx)),
             Some(h) => (self.tx.tray)(&h.name(self.tx)),
             None => setup::NAME.into(),
@@ -869,7 +1135,8 @@ impl App {
     /// Every hour: is there something to say, and is it time to look again? Neither while
     /// someone is taking or editing a screenshot.
     fn update_tick(&mut self) {
-        let busy = !matches!(self.stage, Stage::Idle) || self.shelf.is_some();
+        let capturing = !matches!(self.stage, Stage::Idle) || self.recorder.is_some();
+        let busy = capturing || self.shelf.is_some();
         let mut wait = 60 * 60 * 1000;
         if busy {
             wait = 60 * 1000;
@@ -1009,6 +1276,9 @@ fn canvas_of(gfx: &Rc<Gfx>, i: &Image) -> Option<Canvas> {
     cv.put(i, P::default());
     Some(cv)
 }
+fn is_video(file: &std::path::Path) -> bool {
+    file.extension().is_some_and(|e| e == "mp4")
+}
 /// Open with whatever Windows uses for it. Can take a while, so not on this thread.
 fn open_file(path: std::path::PathBuf) {
     std::thread::spawn(move || unsafe {
@@ -1030,12 +1300,12 @@ fn cloak(h: HWND, on: bool) {
     let _ = unsafe { DwmSetWindowAttribute(h, DWMWA_CLOAK, (&raw const v).cast(), 4) };
 }
 
-/// The program's own icon, which `build.rs` puts in as number 1.
-fn tray_icon() -> Option<HICON> {
+/// The program's own icon, which `build.rs` puts in as number 1, or 2 with a red dot.
+fn tray_icon(number: usize) -> Option<HICON> {
     unsafe {
         let n = GetSystemMetrics(SM_CXSMICON);
         let own = GetModuleHandleW(None).ok()?;
-        let icon = PCWSTR(std::ptr::without_provenance(1));
+        let icon = PCWSTR(std::ptr::without_provenance(number));
         let h = LoadImageW(Some(own.into()), icon, IMAGE_ICON, n, n, LR_DEFAULTCOLOR);
         Some(HICON(h.ok()?.0))
     }
@@ -1045,9 +1315,11 @@ fn tray_icon() -> Option<HICON> {
 fn tray_menu(main: HWND) {
     let state = with(|a| (a.tx, a.active, a.store.is_some(), a.settings.lang));
     let updates = with(|a| (a.offer, a.settings.updates));
+    let video = with(|a| (a.busy_recording(), a.settings.smooth));
     let (Some((tx, hotkey, recent, lang)), Some((offer, updates))) = (state, updates) else {
         return;
     };
+    let (recording, smooth) = video.unwrap_or_default();
     let capture = match hotkey {
         Some(h) => format!("{}\t{}", tx.capture, h.name(tx)),
         None => tx.capture.into(),
@@ -1060,11 +1332,18 @@ fn tray_menu(main: HWND) {
         };
         let add = |flags, id, s: &str| add_to(m, flags, id, s);
         let ticked = |on| if on { MF_CHECKED } else { MF_UNCHECKED };
-        if let Some(v) = offer {
+        if recording {
+            add(MF_STRING, M_STOP, tx.stop_recording);
+            add(MF_SEPARATOR, 0, "");
+        }
+        if let Some(v) = offer.filter(|_| !recording) {
             add(MF_STRING, M_UPDATE, &(tx.update_to)(&v.to_string()));
             add(MF_SEPARATOR, 0, "");
         }
-        add(MF_STRING, M_CAPTURE, &capture);
+        if !recording {
+            add(MF_STRING, M_CAPTURE, &capture);
+            add(MF_STRING, M_RECORD, tx.record_video);
+        }
         if recent {
             add(MF_STRING, M_RECENT, tx.recent);
         }
@@ -1083,6 +1362,7 @@ fn tray_menu(main: HWND) {
             }
             add(MF_POPUP, langs.0 as usize, tx.choose_language);
         }
+        add(ticked(smooth), M_SMOOTH, tx.smooth_video);
         let tick = ticked(setup::starts_with_windows(setup::NAME));
         add(tick, M_STARTUP, tx.start_with_windows);
         if setup::is_installed() {
@@ -1090,7 +1370,11 @@ fn tray_menu(main: HWND) {
         }
         add(MF_SEPARATOR, 0, "");
         add(MF_STRING, M_EXIT, tx.exit);
-        let first = if recent { M_RECENT } else { M_CAPTURE };
+        let first = match recording {
+            true => M_STOP,
+            false if recent => M_RECENT,
+            false => M_CAPTURE,
+        };
         let _ = SetMenuDefaultItem(m, first as u32, 0);
         let q = pointer();
         // Without this the menu stays open when clicking elsewhere
@@ -1102,9 +1386,19 @@ fn tray_menu(main: HWND) {
     };
     match picked {
         // Posted, so the menu is gone from the screen first
-        M_CAPTURE => unsafe {
+        M_CAPTURE | M_RECORD => unsafe {
+            with(|a| a.record_next = picked == M_RECORD);
             SetTimer(Some(main), TIMER, 150, None);
         },
+        M_STOP => {
+            with(App::stop_recording);
+        }
+        M_SMOOTH => {
+            with(|a| {
+                a.settings.smooth = !a.settings.smooth;
+                a.settings.save();
+            });
+        }
         M_RECENT => unsafe {
             let _ = PostMessageW(Some(main), RECENT, WPARAM(0), LPARAM(0));
         },
@@ -1159,6 +1453,12 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
             WM_TIMER if w.0 == UPDATES => {
                 with(App::update_tick);
             }
+            WM_TIMER if w.0 == RECORDER => {
+                with(App::give_up_waiting);
+            }
+            record::HELLO..=record::RESCUED => {
+                with(|a| a.recorder_says(m, w.0, l.0));
+            }
             update::FOUND => {
                 with(|a| a.update_found(Version::unpack(l.0)));
             }
@@ -1171,7 +1471,9 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
                     with(|a| {
                         // The click that closed the panel by taking the focus
                         let just = Duration::from_millis(400);
-                        if a.shelf_closed.is_some_and(|t| t.elapsed() < just) {
+                        if a.busy_recording() {
+                            a.stop_recording();
+                        } else if a.shelf_closed.is_some_and(|t| t.elapsed() < just) {
                             a.shelf_closed = None;
                         } else if a.store.is_some() {
                             a.open_shelf();
@@ -1200,10 +1502,12 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
                         a.leave_editor(false);
                     }
                 });
+                // A recording finishes by itself
                 let _ = DestroyWindow(h);
             }
             WM_DESTROY => {
                 with(|a| {
+                    a.dismiss_recorder();
                     let _ = Shell_NotifyIconW(NIM_DELETE, &a.tray_data());
                 });
                 PostQuitMessage(0);
@@ -1226,7 +1530,7 @@ unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) ->
                 with(|a| {
                     let q = here(a);
                     match &mut a.stage {
-                        Stage::Idle => return,
+                        Stage::Idle | Stage::Wait => return,
                         Stage::Select(s) => {
                             let (screen, k) = capture::monitor_at(q);
                             (s.screen, s.k) = (screen, k);
@@ -1243,7 +1547,7 @@ unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) ->
                     let right = m == WM_RBUTTONDOWN || m == WM_RBUTTONDBLCLK;
                     SetCapture(h);
                     match &mut a.stage {
-                        Stage::Idle => {}
+                        Stage::Idle | Stage::Wait => {}
                         Stage::Select(_) if right => a.close_overlay(),
                         Stage::Select(s) => s.down(q),
                         Stage::Edit(e) => {
@@ -1262,7 +1566,7 @@ unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) ->
                     let _ = ReleaseCapture();
                     let mut chosen = None;
                     match &mut a.stage {
-                        Stage::Idle => {}
+                        Stage::Idle | Stage::Wait => {}
                         Stage::Select(s) if !right => chosen = s.up(q),
                         Stage::Select(_) => {}
                         Stage::Edit(e) => e.up(q, right),
@@ -1293,9 +1597,15 @@ unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) ->
                 with(|a| {
                     let (key, repeat) = (w.0 as u16, l.0 & (1 << 30) != 0);
                     match &mut a.stage {
-                        Stage::Idle => {}
+                        Stage::Idle | Stage::Wait => {}
                         Stage::Select(_) if key == VK_ESCAPE.0 => a.close_overlay(),
-                        Stage::Select(_) => {}
+                        Stage::Select(s) => {
+                            // The same key in every keyboard layout
+                            if key == VK_R.0 && !repeat && !s.dragging() {
+                                s.video = !s.video;
+                                a.settle();
+                            }
+                        }
                         Stage::Edit(e) => {
                             e.key(key, mods(), repeat);
                             a.settle();
@@ -1341,7 +1651,7 @@ unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) ->
             WM_ACTIVATE if w.0 & 0xffff == 0 => {
                 // Alt+Tab or the Windows key: get out of the way, keeping the work
                 with(|a| match a.stage {
-                    Stage::Idle => {}
+                    Stage::Idle | Stage::Wait => {}
                     Stage::Select(_) => a.close_overlay(),
                     Stage::Edit(_) => a.leave_editor(true),
                 });
@@ -1454,7 +1764,13 @@ unsafe extern "system" fn small_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> L
                 let _ = EndPaint(h, &ps);
             }
             WM_LBUTTONUP if is_chip => {
-                with(App::edit_last);
+                with(|a| match a.video.take() {
+                    Some(f) => {
+                        a.hide_chip();
+                        open_file(f);
+                    }
+                    None => a.edit_last(),
+                });
             }
             WM_RBUTTONUP if is_chip => {
                 with(|a| {
@@ -1506,7 +1822,7 @@ unsafe extern "system" fn small_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> L
 
 // ---------- starting ----------
 
-fn window(class: PCWSTR, proc: WNDPROC, ex: WINDOW_EX_STYLE) -> Result<HWND> {
+pub(crate) fn window(class: PCWSTR, proc: WNDPROC, ex: WINDOW_EX_STYLE) -> Result<HWND> {
     unsafe {
         let inst: HINSTANCE = GetModuleHandleW(None)?.into();
         RegisterClassW(&WNDCLASSW {
@@ -1558,7 +1874,8 @@ fn create() -> Result<()> {
     let dir = std::env::current_exe().map(|e| e.with_file_name("recent"));
     let store = (dir.ok().filter(|_| settings.recent > 0)).map(|d| Store::new(d, settings.recent));
     let app = App {
-        tray: tray_icon().unwrap_or_default(),
+        tray: tray_icon(1).unwrap_or_default(),
+        tray_recording: tray_icon(2).unwrap_or_default(),
         gfx,
         tx: settings.texts(),
         main,
@@ -1569,6 +1886,10 @@ fn create() -> Result<()> {
         grabber: Grabber::new(),
         canvas: None,
         last: None,
+        video: None,
+        recorder: None,
+        recordings: 0,
+        record_next: false,
         chip_canvas: None,
         setup_canvas: None,
         setup_note: String::new(),
@@ -1609,7 +1930,7 @@ fn pump() {
 pub fn run() -> Result<()> {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        if setup::run() || update::run() {
+        if setup::run() || update::run() || record::run() {
             return Ok(());
         }
         if setup::has_arg("--bench") {
@@ -1644,6 +1965,8 @@ pub fn run() -> Result<()> {
             a.notify(&(a.tx.updated)(&Version::own().to_string()));
         }
         a.start_updates();
+        // The computer or the program stopped in the middle of a recording
+        record::launch_rescue(a.main);
     });
     pump();
     // Release the graphics objects now: during thread shutdown it is too late and crashes

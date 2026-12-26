@@ -19,6 +19,8 @@ fn entries(n: usize) -> Vec<Entry> {
             name: format!("FlintScreen 2026-12-25 1000{:02}", 99 - i),
             when: ["14:32", "Yesterday 09:05", "23 Dec 14:32"][i % 3].into(),
             size: (1200 + i as u32, 800),
+            // One in five
+            video: (i % 5 == 2).then_some((34 + 700 * i as u64, 2_400_000 * (1 + i as u64))),
         })
         .collect()
 }
@@ -62,6 +64,11 @@ fn keys_reach_every_screenshot() {
     }
     assert_eq!(s.sel, 49);
     assert_eq!(s.key(b'E'.into(), NONE), Some(Act::Edit));
+    // A video is played instead
+    s.key(vk::LEFT, NONE);
+    s.key(vk::LEFT, NONE);
+    assert_eq!(s.key(b'E'.into(), NONE), Some(Act::Open));
+    assert_eq!(s.key(b'O'.into(), NONE), Some(Act::Open));
     assert_eq!(s.key(vk::ESC, NONE), Some(Act::Close));
 }
 
@@ -138,6 +145,10 @@ fn render() {
             "PrtSc".into(),
         );
         s.key(vk::RIGHT, NONE);
+        if lang == Lang::Russian {
+            // A video this time
+            s.key(vk::RIGHT, NONE);
+        }
         s.deleted = usize::from(n > 0);
         s.load(&store);
         let mut cv = Canvas::new(&gfx, s.area).unwrap();

@@ -16,6 +16,8 @@
 
 - [ ] Daily use for a while; collect annoyances here
 - [ ] Try two monitors with different scales
+- [x] Screen recording: area or monitor, computer sound, microphone, small files
+- [ ] Record a Teams call, an hour of a large screen, and on a PC with an AMD or no graphics encoder
 - [x] Program icon for FlintScreen.exe
 - [x] Installer
 - [x] Russian
@@ -66,4 +68,21 @@
 - **Size** of text and steps is shown as letters, badges and real pixels, never as a line width.
 - **Annotations stay editable** in recent screenshots. For that the original is kept next to the
   finished picture, including what was pixelated.
+- **Recording** (2026-12-26): for the cases of every day, so that nobody needs Snipping Tool for short
+  videos and OBS for sound. No webcam, streaming, scenes, editing, countdown or 120 pictures a second.
+- **Recording is a process of its own**, started when Video is chosen and gone when the video is saved.
+  The one that captures stays as fast and small as before.
+- **PrtSc always starts with Picture**; the switch, R or "Record video…" in the tray menu change it. While
+  recording, PrtSc stops.
+- **Small files**: H.264 by the graphics chip with constant quality, 30 pictures a second, or 60 with a
+  tick in the tray menu. H.265 would be smaller, but many programs and browsers can't play it. Without a
+  usable chip Windows encodes with the processor, with larger files.
+- **Sound** is all the computer plays, and the microphone that Windows uses, also when that changes in
+  the middle. There is no list to choose from: Windows has one. The microphone is off at every start.
+- **Own windows are not in the video.** Over a whole monitor the controls shrink to the time, and to a red
+  microphone if that is on.
+- **A window is recorded as a fixed area**: it doesn't follow when the window moves.
+- **Videos** are with the recent screenshots, but are never deleted by themselves and don't count towards
+  the 50. With `recent = 0` they go to the Videos folder. They are copied as a file, to paste into a chat.
+  There is no "Open" next to "Play", as it would do the same.
 - **Losing focus while editing** closes the editor and shows the chip, which reopens it.

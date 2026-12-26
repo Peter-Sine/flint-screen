@@ -17,34 +17,46 @@ const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?
 </assembly>"#;
 
 fn main() {
-    println!("cargo:rerun-if-changed=assets/icon.ico");
+    println!("cargo:rerun-if-changed=assets");
     println!("cargo:rerun-if-changed=build.rs");
-    let ico = fs::read("assets/icon.ico").expect("assets/icon.ico");
-    let count = usize::from(u16::from_le_bytes([ico[4], ico[5]]));
     let mut res = vec![];
     // Every resource file starts with an empty one
     add(&mut res, 0, 0, &[]);
-    let mut group = ico[..6].to_vec();
-    for (i, e) in ico[6..].as_chunks::<16>().0.iter().take(count).enumerate() {
-        let n = |at: usize| u32::from_le_bytes([e[at], e[at + 1], e[at + 2], e[at + 3]]) as usize;
-        let id = i as u16 + 1;
-        add(&mut res, 3, id, &ico[n(12)..][..n(8)]);
-        // The same entry, with a number where the file has a position
-        group.extend(&e[..12]);
-        group.extend(id.to_le_bytes());
-    }
-    add(&mut res, 14, 1, &group);
+    icon(&mut res, 1, "assets/icon.ico");
+    // While recording
+    icon(&mut res, 2, "assets/recording.ico");
     add(&mut res, 24, 1, MANIFEST.as_bytes());
     add(&mut res, 16, 1, &version());
     let out = Path::new(&env::var("OUT_DIR").expect("OUT_DIR")).join("icon.res");
     fs::write(&out, res).expect("icon.res");
     println!("cargo:rustc-link-arg-bins={}", out.display());
-    // Only a copy that looks for updates needs the first two, and only setup the last; the others
-    // don't even load them
+    // Only a copy that looks for updates needs the first two, only setup the third, and only one
+    // that records the rest; the others don't even load them
     println!("cargo:rustc-link-arg-bins=delayimp.lib");
-    for dll in ["winhttp.dll", "bcrypt.dll", "comctl32.dll"] {
+    for dll in [
+        "winhttp.dll",
+        "bcrypt.dll",
+        "comctl32.dll",
+        "mfplat.dll",
+        "mfreadwrite.dll",
+    ] {
         println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{dll}");
     }
+}
+
+fn icon(res: &mut Vec<u8>, number: u16, file: &str) {
+    let ico = fs::read(file).expect(file);
+    let count = usize::from(u16::from_le_bytes([ico[4], ico[5]]));
+    let mut group = ico[..6].to_vec();
+    for (i, e) in ico[6..].as_chunks::<16>().0.iter().take(count).enumerate() {
+        let n = |at: usize| u32::from_le_bytes([e[at], e[at + 1], e[at + 2], e[at + 3]]) as usize;
+        let id = number * 100 + i as u16;
+        add(res, 3, id, &ico[n(12)..][..n(8)]);
+        // The same entry, with a number where the file has a position
+        group.extend(&e[..12]);
+        group.extend(id.to_le_bytes());
+    }
+    add(res, 14, number, &group);
 }
 
 /// Without a description Windows calls the program "FlintScreen.exe".

@@ -1,9 +1,10 @@
 # FlintScreen
 
-A fast screenshot and annotation tool for Windows 11. Still pictures only, never video.
+A fast screenshot and annotation tool for Windows 11 that also records the screen. Recording runs in
+a process of its own and must never cost screenshots any speed.
 Pure Rust on Win32, Direct2D and DirectWrite, no UI framework.
 
-- `mockup/index.html` is the reference for look and behaviour. When the app and the mockup
+- `mockup/index.html`, and `mockup/recording.html` for videos, are the reference for look and behaviour. When the app and the mockup
   disagree, the mockup is right unless `docs/plan.md` records a decision.
 - `docs/plan.md` is the plan, the decisions and what is left.
 
@@ -16,6 +17,8 @@ Pure Rust on Win32, Direct2D and DirectWrite, no UI framework.
 - `target/release/FlintScreen.exe --bench`: speed and memory on the real screen. The screen dims a
   few times; the clipboard is not touched.
 - `cargo test --test looks` renders the editor to `shots/*.png` to look at.
+- `cargo test --test film -- --ignored --nocapture` records the real screen for some seconds, without
+  showing anything, and checks the files. Run it after touching `film.rs`, `sink.rs` or `sound.rs`.
 - `python scripts/demo.py` records `docs/demo.gif` for the README with the real program. It takes over
   the screen and mouse for about 15 seconds; ask first.
 - `cargo run --example icon` draws `assets/icon.ico`; `build.rs` puts it into the program,
@@ -31,7 +34,10 @@ Pure Rust on Win32, Direct2D and DirectWrite, no UI framework.
 | `editor.rs` | editor state and input; `ui.rs` panels and repainting; `ring.rs` radial menu |
 | `model.rs`, `spline.rs`, `geom.rs` | annotations, curves, geometry, undo; no Windows calls |
 | `paint.rs`, `canvas.rs`, `icons.rs` | drawing |
-| `recent.rs`, `shelf.rs` | the last screenshots: files and their writer thread; the panel |
+| `record.rs` | the process that records: its windows, its messages with `app.rs`, saving interrupted ones |
+| `aim.rs`, `bar.rs` | the area before recording; the controls |
+| `film.rs`, `sink.rs`, `sound.rs` | screen to video on the graphics chip; writing MP4; sound |
+| `recent.rs`, `shelf.rs` | the last screenshots and all videos: files and their writer thread; the panel |
 | `setup.rs` | installing, updating, uninstalling: a copy named "… Setup.exe" installs itself |
 | `snipping.rs` | the Windows setting that gives PrtSc to the Snipping Tool |
 | `lang.rs`, `lang/*.rs` | every text people see, one file per language |
@@ -41,7 +47,7 @@ Pure Rust on Win32, Direct2D and DirectWrite, no UI framework.
 ## Rules
 
 - Speed is the feature. Run `--bench` before and after touching capture, painting or the overlay.
-- `editor.rs`, `select.rs` and `shelf.rs` never touch a window: tests drive them with made-up input.
+- `editor.rs`, `select.rs`, `shelf.rs`, `aim.rs` and `bar.rs` never touch a window: tests drive them with made-up input.
 - No text for people outside `lang/`. The editor, panel and setup are handed their `Texts` (`tx`),
   there is no global language. `tests/lang.rs` checks that each language fits its places. Names
   in files (`Tool::id`) are never translated.
@@ -53,7 +59,11 @@ Pure Rust on Win32, Direct2D and DirectWrite, no UI framework.
 - The image is on the clipboard at capture and after every edit. Only the first and the final
   copy go into the Win+V history.
 - Nothing may wait for the disk between the shortcut and the clipboard. `recent.rs` writes later.
-- Only files named like ours are ever deleted from `recent`.
+- Only files named like ours are ever deleted from `recent`, and videos only when someone asks.
+- The microphone is off at every start, and while it is on that can always be seen.
+- Only a process started with `--record` or `--rescue` may load Media Foundation. It is delay-loaded.
+- A recording must survive a crash: it is written in pieces to `recent/data/*.part.mp4`, and made an
+  ordinary MP4 at the end.
 - Never loosen a test to make it pass.
 
 ## Traps
@@ -68,6 +78,9 @@ Pure Rust on Win32, Direct2D and DirectWrite, no UI framework.
   Don't `cargo clean` without asking.
 - The installed FlintScreen is in daily use. Test next to it: `--apart` runs a second copy, and
   makes setup install as "FlintScreen Test"; `--quiet` skips the questions.
+- The first encoder of a process takes about 2.5 s, for the drivers. `film::warm_up` does that while the
+  area is being chosen.
+- `film.rs` must keep writing sound, silence too, or the writer waits for it and the pictures stop.
 - The first Desktop Duplication frame is black (`LastPresentTime == 0`). Wait for the next one,
   and check pixels, not just timings.
 - Our own Win32 calls send messages back to us. `with()` ignores them while the app is busy;

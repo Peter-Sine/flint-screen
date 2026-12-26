@@ -57,6 +57,58 @@ fn keeps_the_newest_and_leaves_other_files_alone() {
     assert_eq!(s.list(EN).len(), 4);
 }
 
+/// Just enough of a video to know how long it is.
+fn video(seconds: u32) -> Vec<u8> {
+    let part = |name: &[u8], body: &[u8]| {
+        let n = (body.len() as u32 + 8).to_be_bytes();
+        [&n[..], name, body].concat()
+    };
+    let mut head = vec![0; 12];
+    head.extend(1000u32.to_be_bytes());
+    head.extend((seconds * 1000).to_be_bytes());
+    head.extend([0; 80]);
+    [part(b"ftyp", b"mp42"), part(b"moov", &part(b"mvhd", &head))].concat()
+}
+
+#[test]
+fn videos_are_kept_and_can_be_brought_back() {
+    let d = folder("videos");
+    let s = Store::new(d.clone(), 3);
+    std::fs::create_dir_all(d.join("data")).unwrap();
+    let name = |i| format!("FlintScreen 2026-12-25 1000{i:02}");
+    let old = [name(0), name(1), name(2)];
+    for n in &old {
+        std::fs::write(d.join(format!("{n}.mp4")), video(75)).unwrap();
+    }
+    // Still being recorded, or not a video at all
+    std::fs::write(d.join("data").join(format!("{}.part.mp4", name(3))), "x").unwrap();
+    std::fs::write(d.join(format!("{}.mp4", name(4))), "junk").unwrap();
+    for i in 10..18 {
+        s.save(shot(&name(i), picture(30, 10, 77), None));
+    }
+    s.flush();
+    let l = s.list(EN);
+    let videos: Vec<_> = l.iter().filter(|e| e.video.is_some()).collect();
+    assert_eq!(
+        (l.len(), videos.len()),
+        (6, 3),
+        "three pictures and all videos"
+    );
+    assert_eq!(videos[2].video, Some((75, video(75).len() as u64)));
+    assert!(s.file(&old[0]).ends_with(format!("{}.mp4", old[0])));
+    s.delete(&old[1]);
+    s.flush();
+    assert_eq!(s.list(EN).len(), 5);
+    assert_eq!(s.restore(), Some(old[1].clone()));
+    s.flush();
+    assert_eq!(s.list(EN), l);
+    drop(s);
+    std::fs::write(d.join("mine.mp4"), "x").unwrap();
+    erase(&d);
+    let left = std::fs::read_dir(&d).unwrap().count();
+    assert_eq!(left, 1, "only what isn't ours");
+}
+
 #[test]
 fn pictures_and_annotations_come_back_exactly() {
     let gfx = Gfx::new().unwrap();

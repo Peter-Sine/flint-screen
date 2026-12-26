@@ -1,15 +1,16 @@
-//! The last screenshots, kept as files in `recent` next to the program.
+//! The last screenshots, and all videos, kept as files in `recent` next to the program.
 //!
 //! `recent\FlintScreen 2026-12-25 143205.png` is the finished picture. `recent\data` has a thumbnail
 //! for each, and for annotated ones the picture without annotations plus the annotations, so
 //! they can still be changed. Deleted ones wait in `recent\deleted` until the program ends, so
 //! they can be brought back. A thread of its own writes the files: a PNG takes longer than
-//! taking the screenshot.
+//! taking the screenshot. Videos are written by the process that records them (`record.rs`).
 
 use crate::geom::*;
 use crate::image::{self, Image};
 use crate::lang::Texts;
 use crate::model::*;
+use crate::sink;
 use std::cell::RefCell;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
@@ -53,6 +54,8 @@ pub struct Entry {
     pub name: String,
     pub when: String,
     pub size: (u32, u32),
+    /// Seconds and bytes, for a video.
+    pub video: Option<(u64, u64)>,
 }
 
 pub struct Store {
@@ -81,7 +84,7 @@ pub fn time_name() -> String {
 }
 
 impl Store {
-    /// Keeps the newest `keep`; the older ones are deleted.
+    /// Keeps the newest `keep`; the older ones are deleted. Videos stay until someone deletes them.
     pub fn new(dir: PathBuf, keep: usize) -> Store {
         let (tx, rx) = channel();
         let at = dir.clone();
@@ -95,9 +98,8 @@ impl Store {
                     Job::Save(s) => {
                         // A full disk or a read-only folder must not get in the way of capturing
                         if save(&wic, &at, &s).is_some() {
-                            for old in names(&at).iter().skip(keep) {
-                                remove(&at, old);
-                            }
+                            let pictures = names(&at).into_iter().filter(|n| !n.1);
+                            pictures.skip(keep).for_each(|old| remove(&at, &old.0));
                         }
                     }
                     Job::Delete(name) => shift(&at, &at.join(DELETED), &name),
@@ -123,6 +125,10 @@ impl Store {
         &self.dir
     }
     pub fn file(&self, name: &str) -> PathBuf {
+        let video = self.dir.join(format!("{name}.mp4"));
+        if video.exists() {
+            return video;
+        }
         self.dir.join(format!("{name}.png"))
     }
 
@@ -179,9 +185,18 @@ impl Store {
     pub fn list(&self, tx: &Texts) -> Vec<Entry> {
         let today = now();
         (names(&self.dir).into_iter())
-            .filter_map(|name| {
+            .filter_map(|(name, video)| {
+                let file = self.file(&name);
+                let (size, video) = match video {
+                    true => {
+                        let bytes = file.metadata().ok()?.len();
+                        ((0, 0), Some((sink::length(&file)?.round() as u64, bytes)))
+                    }
+                    false => (png_size(&file)?, None),
+                };
                 Some(Entry {
-                    size: png_size(&self.file(&name))?,
+                    size,
+                    video,
                     when: when(&name, &today, tx),
                     name,
                 })
@@ -232,12 +247,23 @@ impl Drop for Store {
     }
 }
 
-/// Delete every screenshot in `dir`, and the folder if nothing else is in it.
+/// Delete every screenshot and video in `dir`, and the folder if nothing else is in it.
 pub fn erase(dir: &Path) {
     if dir.join(DELETED).exists() {
         erase(&dir.join(DELETED));
     }
-    names(dir).iter().for_each(|n| remove(dir, n));
+    names(dir).iter().for_each(|n| remove(dir, &n.0));
+    // What belongs to nothing any more, such as an interrupted recording
+    for f in std::fs::read_dir(dir.join("data"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let name = f.file_name().to_string_lossy().into_owned();
+        if name.split('.').next().is_some_and(is_ours) {
+            let _ = std::fs::remove_file(f.path());
+        }
+    }
     let _ = std::fs::remove_dir(dir.join("data"));
     let _ = std::fs::remove_dir(dir);
 }
@@ -255,7 +281,7 @@ const SHAPE: &str = "FlintScreen 0000-00-00 000000";
 const DATE: usize = 12;
 
 /// Only files that look like ours, so nothing else put in the folder is ever deleted.
-fn is_ours(name: &str) -> bool {
+pub fn is_ours(name: &str) -> bool {
     let (head, tail) = name.split_at_checked(SHAPE.len()).unwrap_or(("", ""));
     let same = |(a, b): (char, char)| if b == '0' { a.is_ascii_digit() } else { a == b };
     let number = tail.strip_prefix(" (").and_then(|t| t.strip_suffix(')'));
@@ -264,18 +290,22 @@ fn is_ours(name: &str) -> bool {
         && (tail.is_empty() || number.is_some_and(|n| n.parse::<u32>().is_ok()))
 }
 
-/// Newest first.
-fn names(dir: &Path) -> Vec<String> {
+/// Newest first, and whether it is a video.
+fn names(dir: &Path) -> Vec<(String, bool)> {
     let Ok(files) = std::fs::read_dir(dir) else {
         return vec![];
     };
-    let mut out: Vec<String> = files
+    let mut out: Vec<(String, bool)> = files
         .filter_map(|f| f.ok()?.file_name().into_string().ok())
-        .filter_map(|f| Some(f.strip_suffix(".png")?.to_string()))
-        .filter(|n| is_ours(n))
+        .filter_map(|f| {
+            let picture = f.strip_suffix(".png").map(|n| (n, false));
+            let (name, video) = picture.or_else(|| Some((f.strip_suffix(".mp4")?, true)))?;
+            Some((name.to_string(), video))
+        })
+        .filter(|n| is_ours(&n.0))
         .collect();
     // "(10)" comes after "(9)"
-    out.sort_by_key(|n| (n[..SHAPE.len()].to_string(), n.len(), n.clone()));
+    out.sort_by_key(|(n, _)| (n[..SHAPE.len()].to_string(), n.len(), n.clone()));
     out.reverse();
     out
 }
@@ -305,7 +335,9 @@ fn save(wic: &IWICImagingFactory, dir: &Path, s: &Shot) -> Option<()> {
 
 fn remove(dir: &Path, name: &str) {
     if is_ours(name) {
-        let _ = std::fs::remove_file(dir.join(format!("{name}.png")));
+        for ending in ["png", "mp4"] {
+            let _ = std::fs::remove_file(dir.join(format!("{name}.{ending}")));
+        }
         for ending in ["thumb.png", "source.png", "txt"] {
             let _ = std::fs::remove_file(data(dir, name, ending));
         }
@@ -319,8 +351,10 @@ fn shift(from: &Path, to: &Path, name: &str) {
         for ending in ["thumb.png", "source.png", "txt"] {
             let _ = std::fs::rename(data(from, name, ending), data(to, name, ending));
         }
-        let file = format!("{name}.png");
-        let _ = std::fs::rename(from.join(&file), to.join(&file));
+        for ending in ["png", "mp4"] {
+            let file = format!("{name}.{ending}");
+            let _ = std::fs::rename(from.join(&file), to.join(&file));
+        }
     }
 }
 

@@ -111,7 +111,42 @@ pub struct Texts {
     /// Short, as in "23 Dec 14:32".
     pub months: [&'static str; 12],
 
+    // Recording
+    pub picture: &'static str,
+    pub video: &'static str,
+    pub record: &'static str,
+    pub stop: &'static str,
+    pub pause: &'static str,
+    pub go_on: &'static str,
+    /// Under the icon of the sound and the microphone.
+    pub off: &'static str,
+    pub paused: &'static str,
+    pub saving: &'static str,
+    pub play: &'static str,
+    /// The number.
+    pub megabytes: One,
+    pub computer_sound: &'static str,
+    pub microphone: &'static str,
+    /// After those two.
+    pub is_on: &'static str,
+    pub is_off: &'static str,
+    pub tip_cancel: &'static str,
+    /// Its name.
+    pub mic_used: One,
+    pub mic_missing: &'static str,
+    pub mic_blocked: &'static str,
+    pub bar_hidden: &'static str,
+    /// The reason, here and below.
+    pub no_video: One,
+    pub video_cut: One,
+    pub video_rescued: &'static str,
+
     // Tray
+    pub record_video: &'static str,
+    pub stop_recording: &'static str,
+    pub smooth_video: &'static str,
+    /// The shortcut.
+    pub tray_recording: One,
     pub capture: &'static str,
     pub change_shortcut: &'static str,
     pub choose_language: &'static str,
