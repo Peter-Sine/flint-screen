@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+
+- Notifications, Task Manager and file properties now say "FlintScreen", not "FlintScreen.exe". After an update, Windows may show the old name once more.
+
 ## 0.5.1
 
 - PrtSc works right after installing. Windows 11 gives the key to its Snipping Tool, and setup now offers to change that with one ticked box. Win+Shift+S still opens Snipping Tool.

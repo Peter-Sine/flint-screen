@@ -1,5 +1,6 @@
-//! Puts `assets/icon.ico` into the program as icon number 1, and the manifest. The linker takes a
-//! compiled resource file, which is simple enough to write without the resource compiler.
+//! Puts `assets/icon.ico` into the program as icon number 1, the manifest, and the name and version
+//! that Windows shows in notifications, Task Manager and file properties. The linker takes a compiled
+//! resource file, which is simple enough to write without the resource compiler.
 
 use std::{env, fs, path::Path};
 
@@ -34,6 +35,7 @@ fn main() {
     }
     add(&mut res, 14, 1, &group);
     add(&mut res, 24, 1, MANIFEST.as_bytes());
+    add(&mut res, 16, 1, &version());
     let out = Path::new(&env::var("OUT_DIR").expect("OUT_DIR")).join("icon.res");
     fs::write(&out, res).expect("icon.res");
     println!("cargo:rustc-link-arg-bins={}", out.display());
@@ -43,6 +45,71 @@ fn main() {
     for dll in ["winhttp.dll", "bcrypt.dll", "comctl32.dll"] {
         println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{dll}");
     }
+}
+
+/// Without a description Windows calls the program "FlintScreen.exe".
+fn version() -> Vec<u8> {
+    let version = env::var("CARGO_PKG_VERSION").expect("version");
+    let n: Vec<u32> = version
+        .split('.')
+        .map(|n| n.parse().expect("number"))
+        .collect();
+    let (high, low) = (n[0] << 16 | n[1], n[2] << 16);
+    // Signature, layout, file and product version, flags, then a program for Windows
+    let fixed = [
+        0xfeef_04bd,
+        0x1_0000,
+        high,
+        low,
+        high,
+        low,
+        0x3f,
+        0,
+        0x4_0004,
+        1,
+        0,
+        0,
+        0,
+    ];
+    let fixed: Vec<u8> = fixed.into_iter().flat_map(u32::to_le_bytes).collect();
+    let strings = [
+        ("FileDescription", "FlintScreen"),
+        ("ProductName", "FlintScreen"),
+        ("FileVersion", &version),
+        ("ProductVersion", &version),
+        ("OriginalFilename", "FlintScreen.exe"),
+    ];
+    let strings = strings.map(|(name, s)| block(name, true, &utf16(s), &[]));
+    // US English in Unicode; there is only this one
+    let table = block("040904b0", true, &[], &strings);
+    let info = block("StringFileInfo", true, &[], &[table]);
+    let language = block("Translation", false, &[0x09, 0x04, 0xb0, 0x04], &[]);
+    let languages = block("VarFileInfo", true, &[], &[language]);
+    block("VS_VERSION_INFO", false, &fixed, &[info, languages])
+}
+
+/// Sizes, a name, a value and the blocks in it, each starting at a multiple of four.
+fn block(name: &str, text: bool, value: &[u8], inside: &[Vec<u8>]) -> Vec<u8> {
+    let count = if text { value.len() / 2 } else { value.len() };
+    let mut b = vec![0, 0];
+    b.extend((count as u16).to_le_bytes());
+    b.extend(u16::from(text).to_le_bytes());
+    b.extend(utf16(name));
+    for part in std::iter::once(value).chain(inside.iter().map(Vec::as_slice)) {
+        if !part.is_empty() {
+            b.resize(b.len().next_multiple_of(4), 0);
+            b.extend(part);
+        }
+    }
+    let size = b.len() as u16;
+    b[..2].copy_from_slice(&size.to_le_bytes());
+    b
+}
+fn utf16(s: &str) -> Vec<u8> {
+    s.encode_utf16()
+        .chain([0])
+        .flat_map(u16::to_le_bytes)
+        .collect()
 }
 
 fn add(res: &mut Vec<u8>, kind: u16, id: u16, data: &[u8]) {
