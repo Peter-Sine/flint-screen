@@ -80,6 +80,7 @@ pub static TEXTS: Texts = Texts {
     pause: "Пауза",
     go_on: "Дальше",
     off: "Выкл.",
+    starting: "Запуск…",
     paused: "Пауза",
     saving: "Сохранение…",
     play: "Смотреть",

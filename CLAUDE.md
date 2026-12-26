@@ -21,7 +21,7 @@ Pure Rust on Win32, Direct2D and DirectWrite, no UI framework.
   showing anything, and checks the files. Run it after touching `film.rs`, `sink.rs` or `sound.rs`.
 - `python scripts/demo.py` records `docs/demo.gif` for the README with the real program. It takes over
   the screen and mouse for about 15 seconds; ask first.
-- `cargo run --example icon` draws `assets/icon.ico`; `build.rs` puts it into the program,
+- `cargo run --example icon` draws `assets/icon.ico` (the program draws the ones for the tray itself); `build.rs` puts it into the program,
   with the name and version Windows shows.
 
 ## Map
@@ -78,8 +78,9 @@ Pure Rust on Win32, Direct2D and DirectWrite, no UI framework.
   Don't `cargo clean` without asking.
 - The installed FlintScreen is in daily use. Test next to it: `--apart` runs a second copy, and
   makes setup install as "FlintScreen Test"; `--quiet` skips the questions.
-- The first encoder of a process takes about 2.5 s, for the drivers. `film::warm_up` does that while the
-  area is being chosen.
+- The first encoder of a process takes 1 to 3 s, for the drivers, and longer on slow PCs. It is made
+  while the area is being chosen, but recording never waits for it: pictures and sound are kept until
+  it is there. Don't put anything slow before `StartCapture` in `film.rs`.
 - `film.rs` must keep writing sound, silence too, or the writer waits for it and the pictures stop.
 - The first Desktop Duplication frame is black (`LastPresentTime == 0`). Wait for the next one,
   and check pixels, not just timings.

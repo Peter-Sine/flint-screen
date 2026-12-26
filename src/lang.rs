@@ -120,6 +120,7 @@ pub struct Texts {
     pub go_on: &'static str,
     /// Under the icon of the sound and the microphone.
     pub off: &'static str,
+    pub starting: &'static str,
     pub paused: &'static str,
     pub saving: &'static str,
     pub play: &'static str,

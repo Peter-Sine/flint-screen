@@ -141,6 +141,7 @@ impl Bar {
     fn size_text(&self) -> String {
         match self.phase {
             Phase::Paused => self.tx.paused.into(),
+            Phase::Starting => self.tx.starting.into(),
             _ => megabytes(self.bytes, self.tx),
         }
     }
@@ -174,7 +175,8 @@ impl Bar {
             }
             _ => {
                 let size = wide(&digits(self.size_text()), FONT, false);
-                let size = size.max(wide(tx.paused, FONT, false)).max(62.0) + 4.0;
+                let words = wide(tx.paused, FONT, false).max(wide(tx.starting, FONT, false));
+                let size = size.max(words).max(62.0) + 4.0;
                 let mut v = vec![(Item::Time, 0.0, time.max(72.0)), (Item::Size, 8.0, size)];
                 v.extend(sound);
                 v[2].1 = 8.0;

@@ -67,6 +67,7 @@ pub static TEXTS: Texts = Texts {
     pause: "Pause",
     go_on: "Go on",
     off: "Off",
+    starting: "Starting…",
     paused: "Paused",
     saving: "Saving…",
     play: "Play",

@@ -2,6 +2,7 @@
 
 use crate::film::{Film, now};
 use crate::sink::{RATE, SECOND};
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
@@ -282,6 +283,8 @@ pub fn run(levels: &Levels, films: &Receiver<Arc<Film>>) {
     let mut sources = [Source::new(0), Source::new(1)];
     let mut mix = Mix::new();
     let mut film: Option<Arc<Film>> = None;
+    // Until there is an encoder
+    let mut waiting = VecDeque::new();
     for turn in 0.. {
         if film.is_none() {
             match films.try_recv() {
@@ -315,14 +318,19 @@ pub fn run(levels: &Levels, films: &Receiver<Arc<Film>>) {
                 ready = if now() > at + LATE { e } else { ready.min(e) };
             }
             while mix.base + PART <= ready * RATE / SECOND {
-                let (at, sound) = mix.take();
+                waiting.push_back(mix.take());
+            }
+            while let Some(sink) = f.sink()
+                && let Some((at, sound)) = waiting.pop_front()
+            {
                 let time = |n| n * SECOND / RATE;
-                if f.sink.sound(&sound, time(at), time(PART)).is_err() {
+                if sink.sound(&sound, time(at), time(PART)).is_err() {
                     // The pictures have the same trouble and say so
                     return;
                 }
             }
-            if end.is_some_and(|e| (mix.base + PART) * SECOND / RATE > e.0) {
+            let all = end.is_some_and(|e| (mix.base + PART) * SECOND / RATE > e.0);
+            if f.failed() || all && waiting.is_empty() {
                 return;
             }
         }

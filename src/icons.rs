@@ -1,8 +1,10 @@
 //! Icons as SVG paths on a 24x24 grid.
 
-use crate::canvas::Canvas;
+use crate::canvas::{Canvas, Gfx};
 use crate::geom::*;
 use crate::model::*;
+use std::rc::Rc;
+use windows::core::Result;
 
 /// Path, fill strength (0 to 1), stroke width (0 for none), line style.
 pub type Icon = &'static [(&'static str, f32, f32, usize)];
@@ -157,3 +159,53 @@ pub const MIC: Icon = &[(MICROPHONE, 0.0, S, 0)];
 pub const MIC_OFF: Icon = &[(MICROPHONE, 0.0, S, 0), ("M4 3l16 18", 0.0, S, 0)];
 pub const PAUSE: Icon = &[("M8.5 5.5v13M15.5 5.5v13", 0.0, 3.0, 0)];
 pub const PLAY: Icon = &[("M8 5l11 7-11 7z", 1.0, S, 0)];
+
+/// From corner to corner of a 24x24 grid, which leaves room for the two crop marks.
+pub const BOLT: &str = "M14 2L4 13.5h7L9 22l11-12.5h-7z";
+
+/// The bolt between its crop marks, `n` pixels large. `inset` and `bolt` are for a size of 24.
+pub fn logo(cv: &Canvas, at: P, n: usize, inset: f32, bolt: f32, ink: u32) {
+    let s = n as f32;
+    let k = s / 24.0;
+    let center = at + p(s / 2.0, s / 2.0);
+    cv.svg(BOLT, center, k * bolt, 1.0, 0.0, 0, ink, 1.0);
+    // Whole pixels, so the marks stay sharp in the tray
+    let w = (2.1 * k).round().max(1.0);
+    let inset = (inset * k).round();
+    let arm = (6.0 * k).round();
+    let far = s - inset;
+    for (x, y, w, h) in [
+        (inset, inset, arm, w),
+        (inset, inset, w, arm),
+        (far - arm, far - w, arm, w),
+        (far - w, far - arm, w, arm),
+    ] {
+        cv.fill(r(at.x + x, at.y + y, w, h), ink, 1.0);
+    }
+}
+
+/// For the tray: in one color without a tile, like the icons of Windows next to it. The pixels have
+/// straight alpha.
+pub fn tray(gfx: &Rc<Gfx>, n: usize, ink: u32, recording: bool) -> Result<Vec<u32>> {
+    let area = r(0.0, 0.0, n as f32, n as f32);
+    let mut cv = Canvas::new(gfx, area)?;
+    cv.draw(area, |cv| logo(cv, P::default(), n, 1.0, 1.0, ink));
+    let k = n as f32 / 24.0;
+    let (dot, size) = (p(18.0, 6.0) * k, 5.2 * k);
+    let mut out = vec![];
+    cv.rows(area, |_, y, row| {
+        for (x, q) in row.iter().enumerate() {
+            let far = p(x as f32 + 0.5, y as f32 + 0.5).dist(dot);
+            // How much of the pixel a circle covers
+            let covers = |size: f32| (size + 0.5 - far).clamp(0.0, 1.0);
+            let alpha = (q >> 24) as f32;
+            out.push(match recording {
+                false => (alpha as u32) << 24 | ink,
+                true if covers(size) > 0.0 => ((covers(size) * 255.0) as u32) << 24 | 0xf0443e,
+                // A gap around the dot
+                true => ((alpha * (1.0 - covers(size + 1.6 * k))) as u32) << 24 | ink,
+            });
+        }
+    });
+    Ok(out)
+}

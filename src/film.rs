@@ -5,11 +5,12 @@ use crate::geom::*;
 use crate::image::{self, Image};
 use crate::sink::{SECOND, Sink, length, repack};
 use crate::sound::{self, Levels};
+use std::collections::VecDeque;
 use std::mem::ManuallyDrop;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering::Relaxed};
-use std::sync::mpsc::{Receiver, channel};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use windows::Graphics::Capture::*;
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
@@ -81,12 +82,21 @@ impl Clock {
 
 /// What the pictures and the sound have in common.
 pub struct Film {
-    pub sink: Sink,
+    /// There a moment after the first picture, or seconds: what comes before that has to wait.
+    sink: OnceLock<Sink>,
+    /// There won't be one.
+    failed: AtomicBool,
     clock: Mutex<Clock>,
     /// How long it became, and when that was clear.
     end: Mutex<Option<(i64, i64)>>,
 }
 impl Film {
+    pub fn sink(&self) -> Option<&Sink> {
+        self.sink.get()
+    }
+    pub fn failed(&self) -> bool {
+        self.failed.load(Relaxed)
+    }
     pub fn clock(&self) -> MutexGuard<'_, Clock> {
         self.clock.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -123,8 +133,10 @@ pub struct Files {
 
 /// The largest pictures every encoder and player can handle. Larger areas become smaller.
 const MOST: P = p(4096.0, 2304.0);
-/// Textures the encoder may still be reading while the next ones are drawn.
-const RING: usize = 16;
+/// Pictures the encoder may still be reading after they were given to it.
+const READING: usize = 16;
+/// What pictures may take while they wait for the encoder, in bytes.
+const WAITING: usize = 400 << 20;
 
 /// One monitor, and the graphics chip it is connected to.
 struct Screen {
@@ -240,8 +252,31 @@ struct Cutter {
     ctx: ID3D11VideoContext1,
     parts: ID3D11VideoProcessorEnumerator,
     processor: ID3D11VideoProcessor,
-    ring: Vec<(ID3D11Texture2D, ID3D11VideoProcessorOutputView)>,
-    turn: usize,
+    size: (u32, u32),
+    textures: ID3D11Device,
+    /// All that are in the film and may still be in use, oldest first.
+    shown: VecDeque<Arc<Cut>>,
+}
+/// A picture in the colors of video.
+struct Cut {
+    texture: ID3D11Texture2D,
+    view: ID3D11VideoProcessorOutputView,
+    buffer: IMFMediaBuffer,
+}
+// SAFETY: the graphics device is protected for use from several threads, and buffers are made for it
+unsafe impl Send for Cut {}
+unsafe impl Sync for Cut {}
+
+/// Whether the film gets a new picture at step `n`, while so many are waiting of as many as there is
+/// room for. The fuller it is the fewer there are, so a film that has to wait for long gets less
+/// smooth, but never stops and never takes more memory.
+fn is_turn(n: i64, waiting: usize, room: usize) -> bool {
+    match waiting * 8 / room.max(1) {
+        0..4 => true,
+        4..6 => n % 2 == 0,
+        6..8 => n % 4 == 0,
+        _ => false,
+    }
 }
 impl Cutter {
     /// `area` within the picture of the screen.
@@ -284,47 +319,74 @@ impl Cutter {
             ctx.VideoProcessorSetOutputColorSpace1(&vp, video);
             // Drivers like to "improve" films
             ctx.VideoProcessorSetStreamAutoProcessingMode(&vp, 0, false);
-            let mut ring = vec![];
-            for _ in 0..RING {
-                let d = D3D11_TEXTURE2D_DESC {
-                    Width: w,
-                    Height: h,
-                    MipLevels: 1,
-                    ArraySize: 1,
-                    Format: DXGI_FORMAT_NV12,
-                    SampleDesc: DXGI_SAMPLE_DESC {
-                        Count: 1,
-                        Quality: 0,
-                    },
-                    Usage: D3D11_USAGE_DEFAULT,
-                    BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
-                    CPUAccessFlags: 0,
-                    MiscFlags: 0,
-                };
-                let (mut t, mut v) = (None, None);
-                s.dev.CreateTexture2D(&d, None, Some(&mut t))?;
-                let t = t.ok_or(E_FAIL)?;
-                let d = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
-                    ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
-                    ..Default::default()
-                };
-                dev.CreateVideoProcessorOutputView(&t, &parts, &d, Some(&mut v))?;
-                ring.push((t, v.ok_or(E_FAIL)?));
-            }
             Ok(Cutter {
                 dev,
                 ctx,
                 parts,
                 processor: vp,
-                ring,
-                turn: 0,
+                size: (w, h),
+                textures: s.dev.clone(),
+                shown: VecDeque::new(),
             })
         }
     }
-    fn cut(&mut self, screen: &ID3D11Texture2D) -> Result<IMFMediaBuffer> {
+    /// The oldest ones, up to here, are with the encoder.
+    fn given(&self) -> usize {
+        let given = |c: &&Arc<Cut>| Arc::strong_count(c) == 1;
+        self.shown.iter().take_while(given).count()
+    }
+    fn is_turn(&self, n: i64) -> bool {
+        let each = (self.size.0 * self.size.1) as usize * 3 / 2;
+        is_turn(n, self.shown.len() - self.given(), WAITING / each)
+    }
+    /// It is in the film now, and must not be changed until the encoder has read it.
+    fn show(&mut self, c: Cut) -> Arc<Cut> {
+        let c = Arc::new(c);
+        self.shown.push_back(c.clone());
+        c
+    }
+    fn texture(&mut self) -> Result<(ID3D11Texture2D, ID3D11VideoProcessorOutputView)> {
+        let mut old = None;
+        while self.given() > READING {
+            old = self.shown.pop_front().and_then(Arc::into_inner);
+        }
+        if let Some(c) = old {
+            return Ok((c.texture, c.view));
+        }
         unsafe {
-            let (to, view) = &self.ring[self.turn % RING];
-            self.turn += 1;
+            let d = D3D11_TEXTURE2D_DESC {
+                Width: self.size.0,
+                Height: self.size.1,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_NV12,
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
+                Usage: D3D11_USAGE_DEFAULT,
+                BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+                CPUAccessFlags: 0,
+                MiscFlags: 0,
+            };
+            let (mut t, mut v) = (None, None);
+            self.textures.CreateTexture2D(&d, None, Some(&mut t))?;
+            let t = t.ok_or(E_FAIL)?;
+            let d = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
+                ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
+                ..Default::default()
+            };
+            (self.dev).CreateVideoProcessorOutputView(&t, &self.parts, &d, Some(&mut v))?;
+            Ok((t, v.ok_or(E_FAIL)?))
+        }
+    }
+    /// The area of the screen, instead of one that was never shown if there is one.
+    fn cut(&mut self, screen: &ID3D11Texture2D, instead: Option<Cut>) -> Result<Cut> {
+        let (texture, view) = match instead {
+            Some(c) => (c.texture, c.view),
+            None => self.texture()?,
+        };
+        unsafe {
             let d = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
                 ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D,
                 ..Default::default()
@@ -336,12 +398,16 @@ impl Cutter {
                 pInputSurface: ManuallyDrop::new(from),
                 ..Default::default()
             }];
-            let done = (self.ctx).VideoProcessorBlt(&self.processor, view, 0, &stream);
+            let done = (self.ctx).VideoProcessorBlt(&self.processor, &view, 0, &stream);
             ManuallyDrop::drop(&mut stream[0].pInputSurface);
             done?;
-            let b = MFCreateDXGISurfaceBuffer(&ID3D11Texture2D::IID, to, 0, false)?;
+            let b = MFCreateDXGISurfaceBuffer(&ID3D11Texture2D::IID, &texture, 0, false)?;
             b.SetCurrentLength(b.cast::<IMF2DBuffer>()?.GetContiguousLength()?)?;
-            Ok(b)
+            Ok(Cut {
+                texture,
+                view,
+                buffer: b,
+            })
         }
     }
 }
@@ -431,9 +497,11 @@ pub fn run(at: P, shared: &Arc<Shared>, orders: &Receiver<Order>, started: impl 
     let s = shared.clone();
     let listener = std::thread::spawn(move || sound::run(&s.levels, &all));
     let mut screen = Screen::new(at);
-    if let Ok(s) = &screen {
-        warm_up(s);
-    }
+    // Not waited for: until there is an encoder the pictures and the sound are kept
+    let warm = screen.as_ref().ok().map(|s| {
+        let m = Manager(s.manager.clone());
+        std::thread::spawn(move || m.warm_up())
+    });
     let Ok(order) = orders.recv() else {
         return End::Nothing;
     };
@@ -442,37 +510,59 @@ pub fn run(at: P, shared: &Arc<Shared>, orders: &Receiver<Order>, started: impl 
     if !screen.as_ref().is_ok_and(|s| s.area.has(center)) {
         screen = Screen::new(center);
     }
+    let size = size_for(order.area);
     let made = screen.and_then(|s| {
         let area = order.area.shift(p(-s.area.x, -s.area.y));
-        let size = size_for(order.area);
         let cutter = Cutter::new(&s, area, size)?;
-        let part = &order.files.part;
-        // Some encoders in hardware refuse small or odd shapes
-        let sink = Sink::new(part, size, order.fps, &s.manager, true)
-            .or_else(|_| Sink::new(part, size, order.fps, &s.manager, false))?;
         s.session.StartCapture()?;
-        Ok((s, area, cutter, sink))
+        Ok((s, area, cutter))
     });
-    let (screen, area, cutter, sink) = match made {
+    let (screen, area, cutter) = match made {
         Ok(m) => m,
         Err(why) => return End::Failed(why),
     };
     let film = Arc::new(Film {
-        sink,
+        sink: OnceLock::new(),
+        failed: AtomicBool::new(false),
         clock: Mutex::default(),
         end: Mutex::default(),
     });
-    let taken = pictures(&screen, area, cutter, &film, &order, shared, asked, || {
-        let _ = films.send(film.clone());
-        started();
-    });
-    drop(screen);
-    let (count, why) = taken;
+    let (cuts, waiting) = channel();
+    let writer = {
+        let (m, f) = (Manager(screen.manager.clone()), film.clone());
+        let (part, fps) = (order.files.part.clone(), order.fps);
+        std::thread::spawn(move || {
+            if let Some(w) = warm {
+                let _ = w.join();
+            }
+            let done = m.write(&f, &part, size, fps, &waiting);
+            f.failed.store(done.is_err(), Relaxed);
+            done
+        })
+    };
+    let (count, why) = pictures(
+        &screen,
+        area,
+        cutter,
+        &film,
+        &order,
+        shared,
+        asked,
+        cuts,
+        || {
+            let _ = films.send(film.clone());
+            started();
+        },
+    );
+    // Everything that was still waiting
+    let written = writer.join().unwrap_or(Err(E_FAIL.into()));
+    let why = written.err().or(why);
     if count > 0 {
         // It writes the end of the sound
         let _ = listener.join();
     }
-    let closed = film.sink.finish();
+    drop(screen);
+    let closed = film.sink().map_or(Ok(()), Sink::finish);
     drop(film);
     if count == 0 {
         let _ = std::fs::remove_file(&order.files.part);
@@ -488,13 +578,41 @@ pub fn run(at: P, shared: &Arc<Shared>, orders: &Receiver<Order>, started: impl 
     }
 }
 
-/// The first encoder of a process takes seconds, because Windows loads the drivers of every graphics
-/// chip for it. The next ones are quick.
-fn warm_up(s: &Screen) {
-    // Always the same name: closing the program in the middle leaves it behind, but only once
-    let file = std::env::temp_dir().join("flintscreen-warm-up.mp4");
-    let _ = Sink::new(&file, (1280, 720), 30, &s.manager, true);
-    let _ = std::fs::remove_file(file);
+/// How the encoder gets to the graphics chip.
+struct Manager(IMFDXGIDeviceManager);
+// SAFETY: it is made to share a device between threads
+unsafe impl Send for Manager {}
+impl Manager {
+    /// The first encoder of a process can take seconds, because Windows loads the drivers of every
+    /// graphics chip for it. The next ones are quick.
+    fn warm_up(self) {
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        // Always the same name: closing the program in the middle leaves it behind, but only once
+        let file = std::env::temp_dir().join("flintscreen-warm-up.mp4");
+        let _ = Sink::new(&file, (1280, 720), 30, &self.0, true);
+        let _ = std::fs::remove_file(file);
+    }
+
+    /// Make the encoder, then give it all pictures as they come.
+    fn write(
+        self,
+        film: &Film,
+        file: &Path,
+        size: (u32, u32),
+        fps: u32,
+        cuts: &Receiver<Arc<Cut>>,
+    ) -> Result<()> {
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        // Some encoders in hardware refuse small or odd shapes
+        let made = Sink::new(file, size, fps, &self.0, true);
+        let made = made.or_else(|_| Sink::new(file, size, fps, &self.0, false))?;
+        let sink = film.sink.get_or_init(|| made);
+        let step = SECOND / i64::from(fps);
+        for (n, c) in (0..).zip(cuts) {
+            sink.picture(&c.buffer, n * step, step)?;
+        }
+        Ok(())
+    }
 }
 
 /// Make an ordinary video of what was recorded. If that is not possible the recorded file is good
@@ -540,24 +658,32 @@ fn pictures(
     order: &Order,
     shared: &Shared,
     asked: i64,
+    cuts: Sender<Arc<Cut>>,
     started: impl Fn(),
 ) -> (i64, Option<Error>) {
     let step = SECOND / i64::from(order.fps);
     let mut n = 0;
     let mut go = || -> Result<()> {
         let alarm = Alarm::new()?;
-        let mut current: Option<IMFMediaBuffer> = None;
+        let mut current: Option<Arc<Cut>> = None;
+        // Not in the film yet
+        let mut newest: Option<Cut> = None;
         let mut thumb = None;
         let mut paused = false;
         while !shared.stop.load(Relaxed) {
             if let Some((texture, _frame, _)) = screen.next() {
-                current = Some(cutter.cut(&texture)?);
+                newest = Some(cutter.cut(&texture, newest.take())?);
                 if thumb.is_none() {
                     // Shrinking and writing it can wait for another thread
                     let i = pixels(screen, &texture, area);
                     let (file, size) = (order.files.thumb.clone(), order.files.thumb_size);
                     thumb = Some(std::thread::spawn(move || save_thumb(i, &file, size)));
                 }
+            }
+            if cutter.is_turn(n)
+                && let Some(c) = newest.take()
+            {
+                current = Some(cutter.show(c));
             }
             let Some(picture) = &current else {
                 if now() - asked > SECOND * 5 {
@@ -587,7 +713,10 @@ fn pictures(
                 alarm.wait_until(now() + step);
                 continue;
             }
-            film.sink.picture(picture, n * step, step)?;
+            if cuts.send(picture.clone()).is_err() {
+                // The encoder failed and says why
+                return Ok(());
+            }
             n += 1;
             shared.time.store(n * step, Relaxed);
             let next = film.clock().moment(n * step);
@@ -629,6 +758,25 @@ mod tests {
         c.go_on(1700);
         assert_eq!((c.elapsed(1050), c.elapsed(1700)), (50, 150));
         assert_eq!(c.moment(151), 1701);
+    }
+
+    #[test]
+    fn a_long_wait_costs_smoothness_and_never_more_memory() {
+        // Every step has a new picture, and the encoder never comes
+        let (mut waiting, mut last) = (0, 0);
+        for n in 0..10_000 {
+            if is_turn(n, waiting, 75) {
+                waiting += 1;
+                last = n;
+            }
+        }
+        assert_eq!(waiting, 75);
+        assert!(last > 120, "{last}");
+        assert!(
+            (0..9).all(|n| is_turn(n, 30, 75)),
+            "the usual wait is not seen"
+        );
+        assert!(!is_turn(0, 5, 0));
     }
 
     #[test]

@@ -15,7 +15,7 @@
 ## Left
 
 - [ ] Daily use for a while; collect annoyances here
-- [ ] Try two monitors with different scales
+- [x] Try two monitors with different scales, on different graphics chips
 - [x] Screen recording: area or monitor, computer sound, microphone, small files
 - [ ] Record a Teams call, an hour of a large screen, and on a PC with an AMD or no graphics encoder
 - [x] Program icon for FlintScreen.exe
@@ -41,7 +41,8 @@
   see every key, and security software may distrust that.
 - **Name and icon**: FlintScreen, after the PrintScreen key; flint is the stone that strikes a
   spark. It was called Flint up to 0.2, and setup moves an old installation over. The icon is a
-  bolt between two crop marks, on yellow so it shows on light and dark taskbars.
+  bolt between two crop marks, on yellow. In the tray it is only the lines, white or black like the
+  icons of Windows next to it, with a red dot while recording.
 - **Installer**: FlintScreen itself, named `FlintScreen Setup.exe`. Installs for the current user,
   without an administrator, in `%LOCALAPPDATA%\Programs\FlintScreen`. An update replaces only the
   program.
@@ -72,6 +73,9 @@
   videos and OBS for sound. No webcam, streaming, scenes, editing, countdown or 120 pictures a second.
 - **Recording is a process of its own**, started when Video is chosen and gone when the video is saved.
   The one that captures stays as fast and small as before.
+- **No countdown**: Snipping Tool has one, which also hides how long the encoder takes to load. Here
+  recording starts at once, and what comes before the encoder waits in memory, up to 400 MB. On a very
+  slow PC the first seconds are less smooth, but complete.
 - **PrtSc always starts with Picture**; the switch, R or "Record video…" in the tray menu change it. While
   recording, PrtSc stops.
 - **Small files**: H.264 by the graphics chip with constant quality, 30 pictures a second, or 60 with a

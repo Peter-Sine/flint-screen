@@ -7,6 +7,7 @@ use crate::capture::{self, Grabber};
 use crate::clip;
 use crate::editor::{Cursor, Editor, Mods};
 use crate::geom::*;
+use crate::icons;
 use crate::image::Image;
 use crate::lang::*;
 use crate::model::*;
@@ -30,6 +31,7 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::*;
@@ -141,9 +143,8 @@ struct App {
     /// Edited since the copy that went into the clipboard history.
     edited: bool,
     cursor: Cursor,
-    tray: HICON,
-    /// With a red dot.
-    tray_recording: HICON,
+    /// The second one is for recording, with a red dot.
+    tray: [HICON; 2],
     taskbar_created: u32,
     /// A newer version, and when it was last looked for.
     offer: Option<Version>,
@@ -1077,16 +1078,22 @@ impl App {
             ..Default::default()
         }
     }
+    /// The taskbar may have become light or dark, or larger.
+    fn theme_changed(&mut self) {
+        let ink = tray_ink();
+        let new = [false, true].map(|r| tray_icon(&self.gfx, ink, r).unwrap_or_default());
+        let old = std::mem::replace(&mut self.tray, new);
+        self.add_tray();
+        for h in old {
+            let _ = unsafe { DestroyIcon(h) };
+        }
+    }
     fn add_tray(&self) {
         let mut d = self.tray_data();
         d.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         d.uCallbackMessage = TRAY;
         let recording = self.busy_recording();
-        d.hIcon = if recording {
-            self.tray_recording
-        } else {
-            self.tray
-        };
+        d.hIcon = self.tray[usize::from(recording)];
         let tip = match self.active {
             Some(h) if recording => (self.tx.tray_recording)(&h.name(self.tx)),
             Some(h) if self.store.is_some() => (self.tx.tray_with_recent)(&h.name(self.tx)),
@@ -1300,15 +1307,58 @@ fn cloak(h: HWND, on: bool) {
     let _ = unsafe { DwmSetWindowAttribute(h, DWMWA_CLOAK, (&raw const v).cast(), 4) };
 }
 
-/// The program's own icon, which `build.rs` puts in as number 1, or 2 with a red dot.
-fn tray_icon(number: usize) -> Option<HICON> {
+/// Light on a dark taskbar and dark on a light one, or whatever a contrast theme uses for text.
+fn tray_ink() -> u32 {
+    let mut contrast = HIGHCONTRASTW {
+        cbSize: size_of::<HIGHCONTRASTW>() as u32,
+        ..Default::default()
+    };
+    let at = Some((&raw mut contrast).cast());
+    let flags = SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0);
     unsafe {
-        let n = GetSystemMetrics(SM_CXSMICON);
-        let own = GetModuleHandleW(None).ok()?;
-        let icon = PCWSTR(std::ptr::without_provenance(number));
-        let h = LoadImageW(Some(own.into()), icon, IMAGE_ICON, n, n, LR_DEFAULTCOLOR);
-        Some(HICON(h.ok()?.0))
+        let _ = SystemParametersInfoW(SPI_GETHIGHCONTRAST, contrast.cbSize, at, flags);
+        if contrast.dwFlags.contains(HCF_HIGHCONTRASTON) {
+            // Blue, green, red
+            return GetSysColor(COLOR_WINDOWTEXT).swap_bytes() >> 8;
+        }
     }
+    let theme = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
+    match snipping::number(theme, "SystemUsesLightTheme") {
+        Some(0) => 0xffffff,
+        _ => 0,
+    }
+}
+/// An icon of the size the taskbar shows.
+fn tray_icon(gfx: &Rc<Gfx>, ink: u32, recording: bool) -> Option<HICON> {
+    unsafe {
+        let taskbar = FindWindowW(w!("Shell_TrayWnd"), None).unwrap_or_default();
+        let dpi = match GetDpiForWindow(taskbar) {
+            0 => GetDpiForSystem(),
+            dpi => dpi,
+        };
+        let n = GetSystemMetricsForDpi(SM_CXSMICON, dpi);
+        let px = icons::tray(gfx, n as usize, ink, recording).ok()?;
+        // Not used because the picture has alpha, but there must be one
+        let mask = vec![0u8; (n as usize).div_ceil(16) * 2 * n as usize];
+        let mask = CreateBitmap(n, n, 1, 1, Some(mask.as_ptr().cast()));
+        let color = CreateBitmap(n, n, 1, 32, Some(px.as_ptr().cast()));
+        let icon = CreateIconIndirect(&ICONINFO {
+            fIcon: true.into(),
+            hbmMask: mask,
+            hbmColor: color,
+            ..Default::default()
+        });
+        let _ = DeleteObject(mask.into());
+        let _ = DeleteObject(color.into());
+        icon.ok()
+    }
+}
+
+/// What Windows says after a change between light and dark.
+fn changed_colors(what: LPARAM) -> bool {
+    let what = PCWSTR(std::ptr::with_exposed_provenance(what.0 as usize));
+    // SAFETY: with this message it is a text or null
+    !what.is_null() && unsafe { what.as_wide() == w!("ImmersiveColorSet").as_wide() }
 }
 
 /// Runs its own message loop, so the app must not be borrowed meanwhile.
@@ -1493,7 +1543,13 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
                 _ => {}
             },
             WM_DISPLAYCHANGE => {
-                with(|a| a.grabber = Grabber::new());
+                with(|a| {
+                    a.grabber = Grabber::new();
+                    a.theme_changed();
+                });
+            }
+            WM_SETTINGCHANGE if changed_colors(l) => {
+                with(App::theme_changed);
             }
             WM_CLOSE => {
                 // An update or Windows wants it closed: keep what is being edited
@@ -1874,8 +1930,7 @@ fn create() -> Result<()> {
     let dir = std::env::current_exe().map(|e| e.with_file_name("recent"));
     let store = (dir.ok().filter(|_| settings.recent > 0)).map(|d| Store::new(d, settings.recent));
     let app = App {
-        tray: tray_icon(1).unwrap_or_default(),
-        tray_recording: tray_icon(2).unwrap_or_default(),
+        tray: [false, true].map(|r| tray_icon(&gfx, tray_ink(), r).unwrap_or_default()),
         gfx,
         tx: settings.texts(),
         main,

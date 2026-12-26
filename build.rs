@@ -17,14 +17,12 @@ const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?
 </assembly>"#;
 
 fn main() {
-    println!("cargo:rerun-if-changed=assets");
+    println!("cargo:rerun-if-changed=assets/icon.ico");
     println!("cargo:rerun-if-changed=build.rs");
     let mut res = vec![];
     // Every resource file starts with an empty one
     add(&mut res, 0, 0, &[]);
     icon(&mut res, 1, "assets/icon.ico");
-    // While recording
-    icon(&mut res, 2, "assets/recording.ico");
     add(&mut res, 24, 1, MANIFEST.as_bytes());
     add(&mut res, 16, 1, &version());
     let out = Path::new(&env::var("OUT_DIR").expect("OUT_DIR")).join("icon.res");
