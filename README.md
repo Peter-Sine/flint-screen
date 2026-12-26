@@ -17,6 +17,8 @@ area, and it is on the clipboard before you let go of the mouse. Every edit afte
 - **Updates**: offered in the tray menu, and installed only when you click.
 - Your screenshots and videos never leave your computer.
 
+![Recording how to export a chart, stopping, and pasting the small video into a chat](docs/video.gif)
+
 ![Annotating a screenshot in place](docs/editor.png)
 
 ## Install

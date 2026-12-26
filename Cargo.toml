@@ -13,6 +13,10 @@ name = "flint_screen"
 name = "FlintScreen"
 path = "src/main.rs"
 
+[features]
+# Only for scripts/demo.py: the controls for recording can be filmed, and always say PrtSc
+demo = []
+
 [dependencies]
 windows-numerics = "0.101"
 

@@ -225,7 +225,12 @@ fn record(main: HWND, id: usize, name: &str, key: &str) -> Result<()> {
     unsafe {
         SetLayeredWindowAttributes(edge, COLORREF(0), 255, LWA_ALPHA)?;
         for h in [view, panel, edge, note] {
-            unseen &= SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE).is_ok();
+            let who = if cfg!(feature = "demo") {
+                WDA_NONE
+            } else {
+                WDA_EXCLUDEFROMCAPTURE
+            };
+            unseen &= SetWindowDisplayAffinity(h, who).is_ok();
         }
         for h in [panel, note] {
             let round = DWMWCP_ROUND;
@@ -243,7 +248,7 @@ fn record(main: HWND, id: usize, name: &str, key: &str) -> Result<()> {
         main,
         id,
         name: name.into(),
-        key: key.into(),
+        key: if cfg!(feature = "demo") { "PrtSc" } else { key }.into(),
         me,
         view,
         panel,

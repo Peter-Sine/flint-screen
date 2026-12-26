@@ -19,8 +19,9 @@ Pure Rust on Win32, Direct2D and DirectWrite, no UI framework.
 - `cargo test --test looks` renders the editor to `shots/*.png` to look at.
 - `cargo test --test film -- --ignored --nocapture` records the real screen for some seconds, without
   showing anything, and checks the files. Run it after touching `film.rs`, `sink.rs` or `sound.rs`.
-- `python scripts/demo.py` records `docs/demo.gif` for the README with the real program. It takes over
-  the screen and mouse for about 15 seconds; ask first.
+- `python scripts/demo.py` records `docs/demo.gif` and `docs/video.gif` for the README with the real
+  program. It takes over the screen and mouse for about 15 seconds each; ask first. The feature `demo`
+  is only for that: without it the controls for recording can't be filmed.
 - `cargo run --example icon` draws `assets/icon.ico` (the program draws the ones for the tray itself); `build.rs` puts it into the program,
   with the name and version Windows shows.
 

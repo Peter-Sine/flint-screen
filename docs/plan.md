@@ -17,6 +17,7 @@
 - [ ] Daily use for a while; collect annoyances here
 - [x] Try two monitors with different scales, on different graphics chips
 - [x] Screen recording: area or monitor, computer sound, microphone, small files
+- [ ] While recording, a window that is always on top covers the controls after a click in it
 - [ ] Record a Teams call, an hour of a large screen, and on a PC with an AMD or no graphics encoder
 - [x] Program icon for FlintScreen.exe
 - [x] Installer
