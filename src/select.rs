@@ -229,7 +229,7 @@ impl Select {
             }
         }
         for (q, k) in [(old.0, was.2), (now.0, is.2)] {
-            out.extend(self.cross(q));
+            out.extend(self.cross(q).map(|l| l.grow(1.0)));
             out.push(self.loupe(q, k).grow(18.0 * k));
         }
         out.iter_mut().for_each(|q| *q = q.outward().meet(full));
@@ -252,9 +252,14 @@ impl Select {
             if self.side_at(self.mouse).is_some() {
                 return;
             }
-            for q in self.cross(self.mouse) {
-                cv.fill(q, 0xffffff, 0.63);
+            // With dark edges, or it can't be seen on a white window
+            let [across, down] = self.cross(self.mouse);
+            for d in [-1.0, 1.0] {
+                cv.fill(across.shift(p(0.0, d)), INK, 0.4);
+                cv.fill(down.shift(p(d, 0.0)), INK, 0.4);
             }
+            cv.fill(across, 0xffffff, 0.63);
+            cv.fill(down, 0xffffff, 0.63);
             let l = self.loupe(self.mouse, k);
             if cv.shows(l.grow(18.0 * k)) {
                 self.paint_loupe(cv, l, b);

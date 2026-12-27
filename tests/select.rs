@@ -103,6 +103,44 @@ fn only_what_changed_is_repainted() {
 }
 
 #[test]
+fn the_cross_is_seen_on_every_color() {
+    let gfx = Gfx::new().unwrap();
+    let light = |c: u32| ((c >> 8) & 255) as i32;
+    for color in [0xffffff, 0xf4f4f4, 0x808080, 0x202020, 0x000000] {
+        let mut s = select(&gfx);
+        let mut f = Frame {
+            w: s.frame.w,
+            h: s.frame.h,
+            origin: s.frame.origin,
+            px: s.frame.px.clone(),
+        };
+        f.px.fill(0xff000000 | color);
+        s.frame = std::rc::Rc::new(f);
+        s.moved(p(400.0, 300.0));
+        let mut cv = Canvas::new(&gfx, s.frame.rect()).unwrap();
+        s.paint(&mut cv, s.frame.rect());
+        let px = pixels(&mut cv);
+        let at = |x: usize, y: usize| light(px[y * 1280 + x]);
+        // In the bright window under the pointer, and in the dark around it
+        for v in [150, 700] {
+            let lines: [[i32; 5]; 2] = [
+                std::array::from_fn(|i| at(398 + i, v)),
+                std::array::from_fn(|i| at(v, 298 + i)),
+            ];
+            for l in lines {
+                let seen = l[1..4].iter().map(|c| (c - l[0]).abs()).max().unwrap();
+                assert!(seen > 60, "{color:06x} at {v}: {l:?}");
+                assert_eq!(l[0], l[4], "no wider than three pixels");
+                assert!(l[2] > l[1] && l[1] == l[3], "bright in the middle: {l:?}");
+            }
+        }
+        if color == 0xffffff {
+            cv.save_png("shots/7-select-white.png").unwrap();
+        }
+    }
+}
+
+#[test]
 fn clipboard_bitmap_is_upside_down_bgr() {
     let gfx = Gfx::new().unwrap();
     let mut cv = Canvas::new(&gfx, r(0.0, 0.0, 3.0, 2.0)).unwrap();

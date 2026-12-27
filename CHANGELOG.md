@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1
+
+- The cross for choosing an area can now be seen on white windows too.
+
 ## 0.6.0
 
 - Records videos of an area, a window or a whole screen. Press PrtSc, then R or click "Video", choose what to record and press Enter. PrtSc again stops, and the video is copied, ready to paste.
