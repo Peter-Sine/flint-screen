@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+
+- Save as PNG or JPG wherever you like, from the window after a screenshot or from the editor (Ctrl+S). It opens the save dialog of Windows, which remembers the last folder. The screenshot that can still be edited stays with the recent ones.
+- The window after a screenshot closes with its new cross, or as soon as you click anywhere else.
+- Double-click a step to change its number. The next ones go on from the highest number so far, so you can start at 5, leave some out, or use a number twice.
+
 ## 0.6.2
 
 - FlintScreen moved on GitHub, to github.com/Peter-Sine/flint-screen, and now looks for updates there.
