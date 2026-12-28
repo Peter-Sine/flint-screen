@@ -9,6 +9,7 @@ use crate::app::{MAIN, wide};
 use crate::lang::{Lang, Texts};
 use crate::recent;
 use crate::record;
+use crate::save;
 use crate::settings::{INI, Settings};
 use crate::snipping::{self, PRTSC};
 use std::ffi::OsString;
@@ -359,7 +360,8 @@ impl Place {
     /// Process id and program of the installed copy if it runs, or of `all` copies.
     fn running(&self, all: bool) -> Vec<(u32, PathBuf)> {
         let mut out = vec![];
-        for (_, pid) in windows_of(MAIN).chain(windows_of(record::WINDOW)) {
+        let others = windows_of(record::WINDOW).chain(windows_of(save::WINDOW));
+        for (_, pid) in windows_of(MAIN).chain(others) {
             let ours = |exe: &PathBuf| all || *exe == self.exe;
             if let Some(exe) = program_of(pid).filter(ours) {
                 out.push((pid, exe));
@@ -372,7 +374,8 @@ impl Place {
     /// have.
     fn close(&self, running: &[(u32, PathBuf)]) -> Outcome<()> {
         let recording: Vec<_> = windows_of(record::WINDOW).collect();
-        for (h, pid) in windows_of(MAIN).chain(recording.iter().copied()) {
+        let asking = windows_of(save::WINDOW);
+        for (h, pid) in (windows_of(MAIN).chain(asking)).chain(recording.iter().copied()) {
             if running.iter().any(|r| r.0 == pid) {
                 let _ = unsafe { PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)) };
             }

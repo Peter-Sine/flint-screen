@@ -65,6 +65,7 @@ canvas#screen{position:absolute;inset:0;width:100%;height:100%;touch-action:none
 #tag b{font-weight:600}
 #chip{display:flex;align-items:center;gap:10px;padding:8px;animation:pop .12s ease-out}
 #chip canvas{display:block;border-radius:6px;background:var(--soft)}
+#chip .ico{margin:0 -7px}#c-close{color:var(--mute)}
 #chip strong{display:block;font-weight:650}
 #chip span{color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
 #hint{left:50%;bottom:60px;transform:translateX(-50%);padding:10px 16px;width:max-content;max-width:calc(100% - 24px);text-align:center;pointer-events:none}
@@ -155,7 +156,9 @@ canvas#screen{position:absolute;inset:0;width:100%;height:100%;touch-action:none
   <div id="chip" class="float" role="status" hidden>
     <canvas id="thumb"></canvas>
     <div><strong>Copied</strong><span id="dims"></span></div>
+    <button class="ico" id="c-save" aria-label="Save as…" title="Save as…"></button>
     <button class="go" id="c-edit">Edit</button>
+    <button class="ico" id="c-close" aria-label="Close" title="Close"></button>
   </div>
   <div id="hint" class="float"><kbd>Space</kbd> to capture, then <kbd>R</kbd> for video. <kbd>Ctrl V</kbd> pastes into the chat</div>
   <button id="headset" hidden>Plug in headset</button>
@@ -392,7 +395,7 @@ function toClip(real=true){
 function shot(k,at,stay,real=true){newDoc(k);sample=false;toClip(real);setMode('desk');nav('copied');chip(at,stay)}
 function chip(at,stay){
   const k=Math.min(96/clip.w,54/clip.h,1),t=$('thumb');t.width=clip.w*k*D;t.height=clip.h*k*D;t.style.width=clip.w*k+'px';t.style.height=clip.h*k+'px';const x=t.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(clip.c,0,0,t.width,t.height);
-  $('dims').textContent=clip.vid?`${clock(clip.vid.t)}, ${mb(clip.vid)}`:`${px(clip.w)} × ${px(clip.h)}`;$('c-edit').textContent=clip.vid?'Play':'Edit';const e=$('chip');e.hidden=false;$('hint').hidden=true;
+  $('dims').textContent=clip.vid?`${clock(clip.vid.t)}, ${mb(clip.vid)}`:`${px(clip.w)} × ${px(clip.h)}`;$('c-edit').textContent=clip.vid?'Play':'Edit';$('c-save').hidden=!!clip.vid;const e=$('chip');e.hidden=false;$('hint').hidden=true;
   e.style.left=Math.max(8,Math.min(W-e.offsetWidth-8,at.x+10))+'px';e.style.top=Math.max(8,Math.min(H-e.offsetHeight-54,at.y+10))+'px';
   clearTimeout(chipTimer);if(!stay)chipTimer=setTimeout(hideChip,5000)}
 function hideChip(){clearTimeout(chipTimer);$('chip').hidden=true;$('hint').hidden=mode!='desk'||!$('recent').hidden;if(mode=='desk')nav('')}
@@ -418,7 +421,7 @@ $('bar').innerHTML=`<div>${TOOLS.map(([id,k,n,p])=>`<button class="tool${PROPS[i
 <div>${COLORS.map(([n,c],i)=>`<button class="dot" id="col${i}" aria-label="${n}" title="${n} (${i+1})" style="--c:${c}"><i></i></button>`).join('')}</div>
 <div><button id="style" aria-label="Style" aria-expanded="false" title="Type, line, width and opacity"></button></div>
 <div><button class="ico" id="undo" aria-label="Undo" title="Undo (Ctrl+Z)">${ic('<path d="M8 5L4 9l4 4M4 9h10a5.500 5.500 0 010 11h-3"/>')}</button><button class="ico" id="redo" aria-label="Redo" title="Redo (Ctrl+Y)">${ic('<path d="M16 5l4 4-4 4M20 9H10a5.500 5.500 0 000 11h3"/>')}</button></div>
-<div><button class="txt" id="save" title="Save (Ctrl+S)">Save</button><button class="go" id="done" title="Copy and close (Enter)">Copy and close</button></div>`;
+<div><button class="txt" id="save" title="Save as a file (Ctrl+S)">Save as…</button><button class="go" id="done" title="Copy and close (Enter)">Copy and close</button></div>`;
 function pick(t){flush();endType();tool=t;hover=-1;if(t!='select')sel=picked=-1;else picked=sel;if(!PROPS[t])closePop();sync();cv.style.cursor=t=='select'?'default':t=='text'?'text':'crosshair';draw()}
 const DASH={solid:'none',dashed:'7 4',dotted:'.1 6'};
 const small=(o,w)=>{const q=Math.min(o.w,11);return`<svg width="${w}" height="24" aria-hidden="true" opacity="${o.a??1}">`+(kind()=='text'?`<text x="${w/2}" y="${12+(13+q*1.7)*.2}" text-anchor="middle" font-weight="700" font-size="${(13+q*1.7)*.55}" fill="${o.c}">Aa</text>`:`<circle cx="${w/2}" cy="12" r="${(10+q)*.5}" fill="${o.c}"/>`)+'</svg>'};
@@ -498,10 +501,10 @@ function drawRing(){
 stage.addEventListener('contextmenu',e=>e.preventDefault());
 document.addEventListener('pointerdown',e=>{if(ring&&e.target!=cv)closeRing();if(!$('pop').hidden&&e.target==cv)closePop()},true);
 let wheel=0;stage.addEventListener('wheel',e=>{if(mode!='edit'||ring||e.target.closest('#pop'))return;e.preventDefault();const d=e.deltaY||e.deltaX;wheel=Math.abs(d)>=40?Math.sign(d)*40:wheel+d;if(Math.abs(wheel)<40)return;bump(e.shiftKey?'a':'w',-Math.sign(wheel));wheel=0},{passive:false});
-const save=()=>toast('In the real tool this writes a PNG to Pictures\\Screenshots.');
+const save=()=>toast('In the real tool the save dialog of Windows opens here, for PNG or JPG.');
 TOOLS.forEach(([id])=>$('t-'+id).onclick=()=>id==tool&&PROPS[id]?togglePop():pick(id));$('style').onclick=togglePop;
 COLORS.forEach(([,c],i)=>$('col'+i).onclick=()=>{apply('c',c);typing?.e.focus()});
-$('undo').onclick=()=>step(-1);$('redo').onclick=()=>step(1);$('save').onclick=save;$('done').onclick=close;$('c-edit').onclick=edit;
+$('undo').onclick=()=>step(-1);$('redo').onclick=()=>step(1);$('save').onclick=save;$('done').onclick=close;$('c-edit').onclick=edit;$('c-save').innerHTML=ic('<path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6"/>');$('c-close').innerHTML=ic('<path d="M7 7l10 10M17 7L7 17"/>');$('c-save').onclick=save;$('c-close').onclick=hideChip;
 $('m-capture').onclick=()=>startCap();$('m-edit').onclick=()=>{on=null;if(mode!='edit')doc&&!sample&&!clip?.vid?edit():demo()};
 document.addEventListener('click',e=>{if(e.target.closest('button')&&e.detail)document.activeElement.blur()});
 $('chip').onpointerenter=()=>clearTimeout(chipTimer);$('chip').onpointerleave=()=>chipTimer=setTimeout(hideChip,4000);

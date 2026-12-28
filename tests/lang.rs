@@ -6,6 +6,7 @@ use flint_screen::geom::*;
 use flint_screen::lang::*;
 use flint_screen::model::*;
 use flint_screen::settings::*;
+use flint_screen::ui::NARROWEST;
 
 /// Sizes like in the program, at several display scales.
 fn each(mut f: impl FnMut(Lang, f32)) {
@@ -18,10 +19,9 @@ fn each(mut f: impl FnMut(Lang, f32)) {
 
 #[test]
 fn toolbar_fits_a_narrow_screen() {
-    // The program scales the editor so that the screen is at least 940 wide
     each(|lang, k| {
         let w = speaking(lang, k).bar().w / k;
-        assert!(w <= 940.0 - 16.0, "{lang:?} at {k}: {w}");
+        assert!(w <= NARROWEST - 16.0, "{lang:?} at {k}: {w}");
     });
 }
 

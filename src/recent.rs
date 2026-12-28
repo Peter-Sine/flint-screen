@@ -315,7 +315,7 @@ fn save(wic: &IWICImagingFactory, dir: &Path, s: &Shot) -> Option<()> {
     // Written under another name first: a half-written picture never shows up
     let put = |img: &Image, to: &Path| {
         let tmp = dir.join("data").join("writing.tmp");
-        img.save(wic, &tmp.to_string_lossy()).ok()?;
+        img.save(wic, &tmp.to_string_lossy(), false).ok()?;
         std::fs::rename(&tmp, to).ok()
     };
     put(

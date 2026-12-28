@@ -29,6 +29,9 @@ pub enum Btn {
     Slider(Prop),
 }
 
+/// On a screen less wide than this the editor shrinks, so that the whole toolbar fits.
+pub const NARROWEST: f32 = 960.0;
+
 /// A row of toolbar items: item, width, height at scale 1.
 fn toolbar(gfx: &Gfx, tx: &Texts, k: f32) -> Vec<(Btn, f32, f32, f32)> {
     const GROUP: f32 = 10.0;

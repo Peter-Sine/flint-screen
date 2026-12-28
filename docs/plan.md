@@ -91,3 +91,10 @@
   the 50. With `recent = 0` they go to the Videos folder. They are copied as a file, to paste into a chat.
   There is no "Open" next to "Play", as it would do the same.
 - **Losing focus while editing** closes the editor and shows the chip, which reopens it.
+- **Save as** (2026-12-28) writes a finished picture; the one that can still be edited stays with the recent
+  ones. There is no file format of our own and nothing is associated with the program: such a file
+  would contain what was pixelated, and no other program could open it. The dialog is that of Windows,
+  which remembers the folder. PNG is always offered first, as JPG blurs text a little.
+- **The chip** closes with its cross, a right click, after 5 seconds, or with a click anywhere else, since that
+  means that work goes on. Not with Esc: it doesn't have the keyboard, so that Ctrl+V reaches the
+  program below, and Esc would do something there too.

@@ -1,17 +1,14 @@
-//! The clipboard, and saving to a file.
+//! The clipboard.
 
 use crate::canvas::Canvas;
 use crate::capture::bitmap_info;
-use crate::recent::time_name;
 use std::os::windows::ffi::OsStrExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::BITMAPINFOHEADER;
-use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::Memory::*;
-use windows::Win32::UI::Shell::*;
 use windows::core::*;
 
 const CF_DIB: u32 = 8;
@@ -120,26 +117,4 @@ pub fn text(owner: HWND) -> Option<String> {
         let _ = CloseClipboard();
         s
     }
-}
-
-/// Write a PNG to the Screenshots folder and say where.
-pub fn save(cv: &Canvas) -> Result<PathBuf> {
-    let known = |id| unsafe {
-        let w = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None)?;
-        let s = w.to_string();
-        CoTaskMemFree(Some(w.0.cast()));
-        Ok::<_, Error>(PathBuf::from(s?))
-    };
-    let dir = known(&FOLDERID_Screenshots)
-        .or_else(|_| Ok::<_, Error>(known(&FOLDERID_Pictures)?.join("Screenshots")))?;
-    std::fs::create_dir_all(&dir)?;
-    let name = time_name();
-    let mut file = dir.join(format!("{name}.png"));
-    let mut i = 1;
-    while file.exists() {
-        i += 1;
-        file = dir.join(format!("{name} ({i}).png"));
-    }
-    cv.save_png(&file.to_string_lossy())?;
-    Ok(file)
 }

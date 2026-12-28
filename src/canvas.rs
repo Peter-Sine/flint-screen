@@ -2,7 +2,7 @@
 //! Drawing coordinates are screen pixels; `origin` is the screen point at the bitmap's top left.
 
 use crate::geom::*;
-use crate::image::{self, Image, write_png};
+use crate::image::{self, Image};
 use crate::model::{DASHED, DOTTED};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -503,7 +503,7 @@ impl Canvas {
     }
 
     pub fn save_png(&self, path: &str) -> Result<()> {
-        write_png(&self.gfx.wic, &self.bmp.cast()?, path)
+        image::write(&self.gfx.wic, &self.bmp.cast()?, path, false)
     }
 
     /// The pixels, to use without the canvas.

@@ -4,6 +4,7 @@
 use crate::bar::{clock, megabytes};
 use crate::canvas::*;
 use crate::capture::{self, Grabber};
+use crate::chip::{Chip, Part, Says};
 use crate::clip;
 use crate::editor::{Cursor, Editor, Mods};
 use crate::geom::*;
@@ -14,12 +15,14 @@ use crate::model::*;
 use crate::paint;
 use crate::recent::{self, Shot, Store, Work};
 use crate::record;
+use crate::save::{self, Outcome};
 use crate::select::Select;
 use crate::settings::*;
 use crate::setup;
 use crate::shelf::{self, Act, Shelf};
 use crate::sink;
 use crate::snipping::{self, PRTSC};
+use crate::ui::NARROWEST;
 use crate::update::{self, Version};
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -34,6 +37,7 @@ use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::Input::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
@@ -48,6 +52,8 @@ const RETRY: usize = 2;
 const UPDATES: usize = 3;
 /// How long starting to record may take.
 const RECORDER: usize = 4;
+/// Looks whether another program is used while the editor waits for the save dialog.
+const AWAY: usize = 6;
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 /// In the bindings this sits behind the whole of common controls.
 const WM_MOUSELEAVE: u32 = 0x02a3;
@@ -99,6 +105,22 @@ enum Phase {
     Stopping,
 }
 
+/// A screenshot whose save dialog was opened from the chip, to show the chip again afterwards.
+struct Saving {
+    id: usize,
+    editor: Box<Editor>,
+    near: P,
+    copied: bool,
+}
+/// The save dialog is open above the editor, which waits for it.
+struct Asking {
+    id: usize,
+    /// The process with the dialog.
+    pid: u32,
+    /// How often in a row another program was in front.
+    away: u32,
+}
+
 struct App {
     gfx: Rc<Gfx>,
     tx: &'static Texts,
@@ -113,6 +135,15 @@ struct App {
     /// The last capture, for as long as the chip offers to edit it.
     last: Option<Box<Editor>>,
     chip_canvas: Option<Canvas>,
+    face: Option<Chip>,
+    /// Where the pointer was when the chip opened, and whether it said "Copied".
+    chip_near: P,
+    chip_copied: bool,
+    /// Save dialogs opened from the chip.
+    saves: Vec<Saving>,
+    asking: Option<Asking>,
+    /// How many there have been.
+    dialogs: usize,
     /// What the chip offers to play instead.
     video: Option<PathBuf>,
     recorder: Option<Recorder>,
@@ -310,6 +341,7 @@ impl App {
 
     fn close_overlay(&mut self) {
         self.stage = Stage::Idle;
+        self.stop_waiting();
         self.canvas = None;
         unsafe {
             let _ = KillTimer(Some(self.overlay), TIMER);
@@ -375,7 +407,7 @@ impl App {
         };
         let (screen, k) = capture::monitor_at(area.center());
         // On a narrow screen everything shrinks rather than losing the end of the toolbar
-        let k = k.min(screen.w / 940.0);
+        let k = k.min(screen.w / NARROWEST);
         let mut e = Editor::new(&self.gfx, self.tx, s.frame, doc, screen, k);
         e.styles = self.settings.styles.clone();
         let mut out = output(&e);
@@ -592,7 +624,7 @@ impl App {
         let k = if w.k > 0.0 {
             w.k
         } else {
-            k.min(screen.w / 940.0)
+            k.min(screen.w / NARROWEST)
         };
         let frame = Rc::new(frame.with(&w.source, at));
         let mut e = Editor::new(&self.gfx, self.tx, frame, w.doc.moved(at), screen, k);
@@ -632,20 +664,15 @@ impl App {
         {
             e.insert(&t);
         }
-        if asks.save {
-            let done = paint::flatten(&e.gfx, &e.frame, &e.doc, e.k)
-                .ok_or(E_OUTOFMEMORY.into())
-                .and_then(|cv| clip::save(&cv));
-            match done {
-                Ok(f) => e.say(&(self.tx.saved)(&f.display().to_string())),
-                Err(why) => e.say(&(self.tx.not_saved)(&why.message())),
-            }
-        }
+        let to_save = asks.save.then(|| (e.name.clone(), output(e)));
         let due = asks.copy_now || self.copy_at.is_some_and(|t| t <= now);
         if asks.close {
             return self.leave_editor(false);
         }
         self.cursor = e.cursor;
+        if let Some((name, picture)) = to_save {
+            self.save_from_editor(&name, picture);
+        }
         if due {
             self.copy_at = None;
             self.edited |= !asks.copy_now;
@@ -705,65 +732,41 @@ impl App {
     // ---------- the chip ----------
 
     fn show_chip(&mut self, near: P, copied: bool) {
+        let title = if copied {
+            self.tx.copied
+        } else {
+            self.tx.not_copied
+        };
+        self.chip_copied = copied;
+        self.show_picture(near, title, 5000);
+    }
+    fn show_picture(&mut self, near: P, title: &str, ms: u32) {
         let Some(e) = &self.last else { return };
         let c = e.doc.crop;
         let picture = output(e).map(|mut cv| cv.image());
-        let size = format!("{} × {}", c.w, c.h);
-        self.show_chip_with(near, copied, picture, &size, self.tx.edit, 5000);
+        let says = Says {
+            title,
+            size: &format!("{} × {}", c.w, c.h),
+            main: self.tx.edit,
+            save: true,
+        };
+        self.show_chip_with(near, picture, says, ms);
     }
-    fn show_chip_with(
-        &mut self,
-        near: P,
-        copied: bool,
-        picture: Option<Image>,
-        size: &str,
-        name: &str,
-        ms: u32,
-    ) {
-        let (screen, k) = capture::monitor_at(near);
-        let small = picture.map_or_else(Image::default, |i| i.shrink(96.0 * k, 54.0 * k));
-        let (tw, th) = (small.w as f32, small.h as f32);
-        let tx = self.tx;
-        let title = if copied { tx.copied } else { tx.not_copied };
-        let g = &self.gfx;
-        let text = (g.measure(title, 15.0 * k, true).x).max(g.measure(size, 15.0 * k, false).x);
-        let button = g.measure(name, 15.0 * k, true).x + 28.0 * k;
-        let w = (8.0 * k + tw + 10.0 * k + text + 14.0 * k + button + 8.0 * k).ceil();
-        let h = (th + 16.0 * k).max(56.0 * k).ceil();
-        let x = (near.x + 14.0 * k)
-            .min(screen.right() - w - 8.0 * k)
-            .max(screen.x + 8.0 * k);
-        // Above the taskbar
-        let y = (near.y + 14.0 * k)
-            .min(screen.bottom() - h - 56.0 * k)
-            .max(screen.y + 8.0 * k);
-        let area = r(x.round(), y.round(), w, h);
+    fn show_chip_with(&mut self, near: P, picture: Option<Image>, says: Says, ms: u32) {
+        let screen = capture::monitor_at(near);
+        let face = Chip::new(&self.gfx, self.tx, picture, says, near, screen);
+        let area = face.area;
         let Ok(mut cv) = Canvas::new(&self.gfx, area) else {
             return;
         };
-        cv.draw(area, |cv| {
-            cv.fill(area, 0xffffff, 1.0);
-            let x = area.x + 8.0 * k + tw + 10.0 * k;
-            let mid = area.center().y;
-            let at = |dy: f32| p(x, mid + dy * k);
-            cv.label(title, at(-10.0), 15.0 * k, true, Align::Left, INK);
-            cv.label(size, at(10.0), 15.0 * k, false, Align::Left, 0x53625f);
-            let b = r(
-                area.right() - 8.0 * k - button,
-                mid - 20.0 * k,
-                button,
-                40.0 * k,
-            );
-            cv.round(b, 8.0 * k, INK, 1.0);
-            cv.label(name, b.center(), 15.0 * k, true, Align::Center, 0xffffff);
-        });
-        let thumb = r(area.x + 8.0 * k, area.center().y - th / 2.0, tw, th);
-        let thumb = r(thumb.x.round(), thumb.y.round(), tw, th);
-        cv.put(&small, p(thumb.x, thumb.y));
+        face.paint(&mut cv);
         self.chip_canvas = Some(cv);
+        self.face = Some(face);
+        self.chip_near = near;
+        self.watch_clicks(true);
         unsafe {
             let flags = SWP_SHOWWINDOW | SWP_NOACTIVATE;
-            let (x, y, w, h) = (area.x as i32, area.y as i32, w as i32, h as i32);
+            let (x, y, w, h) = (area.x as i32, area.y as i32, area.w as i32, area.h as i32);
             let _ = SetWindowPos(self.chip, Some(HWND_TOPMOST), x, y, w, h, flags);
             let _ = InvalidateRect(Some(self.chip), None, false);
             SetTimer(Some(self.chip), TIMER, ms, None);
@@ -771,10 +774,180 @@ impl App {
     }
     fn hide_chip(&mut self) {
         self.chip_canvas = None;
+        if self.face.take().is_some() {
+            self.watch_clicks(false);
+        }
         self.video = None;
         unsafe {
             let _ = KillTimer(Some(self.chip), TIMER);
             let _ = ShowWindow(self.chip, SW_HIDE);
+        }
+    }
+    /// Nobody needs the chip any more. The screenshot is still with the recent ones.
+    fn dismiss_chip(&mut self) {
+        self.hide_chip();
+        self.last = None;
+    }
+    /// The pointer moved over the chip, or left it.
+    fn chip_moved(&mut self, q: Option<P>) {
+        if let (Some(f), Some(cv)) = (&mut self.face, &mut self.chip_canvas) {
+            let o = f.area;
+            if f.moved(q.map(|q| q + p(o.x, o.y))) {
+                f.paint(cv);
+                let _ = unsafe { InvalidateRect(Some(self.chip), None, false) };
+            }
+        }
+    }
+    fn chip_clicked(&mut self, q: P) {
+        let part = (self.face.as_ref()).and_then(|f| f.part_at(q + p(f.area.x, f.area.y)));
+        match part {
+            None => {}
+            Some(Part::Close) => self.dismiss_chip(),
+            Some(Part::Save) => self.save_from_chip(),
+            Some(Part::Main) => match self.video.take() {
+                Some(f) => {
+                    self.hide_chip();
+                    open_file(f);
+                }
+                None => self.edit_last(),
+            },
+        }
+    }
+    /// While the chip is open Windows reports every click to it, wherever that is. A click anywhere
+    /// else means that work goes on, and still does there what it always does.
+    fn watch_clicks(&self, on: bool) {
+        let mouse = RAWINPUTDEVICE {
+            usUsagePage: 1,
+            usUsage: 2,
+            dwFlags: if on { RIDEV_INPUTSINK } else { RIDEV_REMOVE },
+            hwndTarget: if on { self.chip } else { HWND::default() },
+        };
+        // Without it the chip still closes by itself
+        let _ = unsafe { RegisterRawInputDevices(&[mouse], size_of_val(&mouse) as u32) };
+    }
+    fn clicked_somewhere(&mut self) {
+        if (self.face.as_ref()).is_some_and(|f| !f.area.has(pointer())) {
+            self.dismiss_chip();
+        }
+    }
+
+    // ---------- saving as a file ----------
+
+    /// Open the save dialog. Its number and its process, or why there is none.
+    fn ask_where(
+        &mut self,
+        name: &str,
+        picture: Option<Canvas>,
+        over: Option<HWND>,
+    ) -> std::result::Result<(usize, u32), String> {
+        let mut cv = picture.ok_or_else(|| Error::from(E_OUTOFMEMORY).message())?;
+        let name = match name {
+            "" => recent::time_name(),
+            _ => name.to_string(),
+        };
+        self.dialogs += 1;
+        let id = self.dialogs;
+        save::launch(self.main, id, cv.image(), &name, over)
+            .map(|pid| (id, pid))
+            .map_err(|why| why.to_string())
+    }
+    fn save_from_chip(&mut self) {
+        let Some(editor) = self.last.take() else {
+            return;
+        };
+        let (near, copied) = (self.chip_near, self.chip_copied);
+        self.hide_chip();
+        match self.ask_where(&editor.name, output(&editor), None) {
+            Ok((id, _)) => self.saves.push(Saving {
+                id,
+                editor,
+                near,
+                copied,
+            }),
+            Err(why) => self.notify(&(self.tx.not_saved)(&why)),
+        }
+    }
+    /// The editor stays on the screen behind the dialog, but takes no input until that is closed.
+    fn save_from_editor(&mut self, name: &str, picture: Option<Canvas>) {
+        if self.asking.is_some() {
+            return;
+        }
+        match self.ask_where(name, picture, Some(self.overlay)) {
+            Ok((id, pid)) => {
+                self.asking = Some(Asking { id, pid, away: 0 });
+                unsafe {
+                    let _ = EnableWindow(self.overlay, false);
+                    SetTimer(Some(self.overlay), AWAY, 250, None);
+                }
+            }
+            Err(why) => {
+                if let Stage::Edit(e) = &mut self.stage {
+                    e.say(&(self.tx.not_saved)(&why));
+                }
+            }
+        }
+    }
+    fn stop_waiting(&mut self) {
+        if self.asking.take().is_some() {
+            unsafe {
+                let _ = KillTimer(Some(self.overlay), AWAY);
+                let _ = EnableWindow(self.overlay, true);
+            }
+        }
+    }
+    /// While the dialog is open nothing tells the editor that someone switched to another program,
+    /// which it would cover.
+    fn look_for_others(&mut self) {
+        let Some(a) = &mut self.asking else { return };
+        let mut pid = 0;
+        unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
+        let known = [0, a.pid, std::process::id()].contains(&pid);
+        a.away = if known { 0 } else { a.away + 1 };
+        // Not just for the moment between two windows
+        if a.away == 3 {
+            self.leave_editor(true);
+        }
+    }
+    /// A save dialog was closed, and the file is written.
+    fn save_done(&mut self, id: usize) {
+        let Some(outcome) = save::outcome(id) else {
+            return;
+        };
+        if self.asking.as_ref().is_some_and(|a| a.id == id) {
+            self.stop_waiting();
+            unsafe {
+                let _ = SetForegroundWindow(self.overlay);
+                let _ = SetFocus(Some(self.overlay));
+            }
+            if let Stage::Edit(e) = &mut self.stage {
+                match &outcome {
+                    Outcome::Saved(f) => e.say(&(self.tx.saved)(&f.display().to_string())),
+                    Outcome::Failed(why) => e.say(&(self.tx.not_saved)(why)),
+                    Outcome::Cancelled => {}
+                }
+            }
+            return self.settle();
+        }
+        if let Outcome::Failed(why) = &outcome {
+            self.notify(&(self.tx.not_saved)(why));
+        }
+        let Some(i) = self.saves.iter().position(|s| s.id == id) else {
+            // The editor was left meanwhile
+            return;
+        };
+        let s = self.saves.swap_remove(i);
+        // Not over whatever was started since
+        let busy = !matches!(self.stage, Stage::Idle) || self.busy_recording();
+        if busy || self.face.is_some() || self.shelf.is_some() {
+            return;
+        }
+        self.last = Some(s.editor);
+        match outcome {
+            Outcome::Saved(_) => {
+                self.chip_copied = s.copied;
+                self.show_picture(s.near, self.tx.saved_it, 2500);
+            }
+            _ => self.show_chip(s.near, s.copied),
         }
     }
 
@@ -957,7 +1130,18 @@ impl App {
         let size = format!("{}, {}", clock(seconds), megabytes(bytes, self.tx));
         self.last = None;
         self.close_shelf();
-        self.show_chip_with(near, copied, picture, &size, self.tx.play, 9000);
+        let title = if copied {
+            self.tx.copied
+        } else {
+            self.tx.not_copied
+        };
+        let says = Says {
+            title,
+            size: &size,
+            main: self.tx.play,
+            save: false,
+        };
+        self.show_chip_with(near, picture, says, 9000);
         self.video = Some(files.done);
     }
 
@@ -1126,6 +1310,7 @@ impl App {
         if let Some(e) = &mut self.last {
             e.tx = self.tx;
         }
+        self.saves.iter_mut().for_each(|s| s.editor.tx = self.tx);
         self.add_tray();
     }
 
@@ -1506,6 +1691,9 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
             WM_TIMER if w.0 == RECORDER => {
                 with(App::give_up_waiting);
             }
+            save::DONE => {
+                with(|a| a.save_done(w.0));
+            }
             record::HELLO..=record::RESCUED => {
                 with(|a| a.recorder_says(m, w.0, l.0));
             }
@@ -1696,6 +1884,9 @@ unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) ->
                     }
                 });
             }
+            WM_TIMER if w.0 == AWAY => {
+                with(App::look_for_others);
+            }
             WM_TIMER => {
                 with(|a| {
                     if let Stage::Edit(e) = &mut a.stage {
@@ -1709,6 +1900,8 @@ unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) ->
                 with(|a| match a.stage {
                     Stage::Idle | Stage::Wait => {}
                     Stage::Select(_) => a.close_overlay(),
+                    // To the save dialog
+                    Stage::Edit(_) if a.asking.is_some() => {}
                     Stage::Edit(_) => a.leave_editor(true),
                 });
             }
@@ -1798,43 +1991,48 @@ unsafe extern "system" fn shelf_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> L
     }
 }
 
-/// The chip and the shortcut window: small, drawn once, then only shown.
-unsafe extern "system" fn small_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+fn paint_small(h: HWND, pick: fn(&mut App) -> &mut Option<Canvas>) {
     unsafe {
-        let is_chip = with(|a| a.chip == h).unwrap_or(false);
+        let mut ps = PAINTSTRUCT::default();
+        let dc = BeginPaint(h, &mut ps);
+        with(|a| {
+            if let Some(cv) = pick(a) {
+                let all = cv.rect();
+                blit(cv, dc, all);
+            }
+        });
+        let _ = EndPaint(h, &ps);
+    }
+}
+
+/// Whether what the mouse reports is that a button went down.
+fn is_press(l: LPARAM) -> bool {
+    let mut input = RAWINPUT::default();
+    let mut n = size_of_val(&input) as u32;
+    let head = size_of::<RAWINPUTHEADER>() as u32;
+    let from = HRAWINPUT(std::ptr::with_exposed_provenance_mut(l.0 as usize));
+    let to = (&raw mut input).cast();
+    let got = unsafe { GetRawInputData(from, RID_INPUT, Some(to), &mut n, head) };
+    if got == u32::MAX || input.header.dwType != RIM_TYPEMOUSE.0 {
+        return false;
+    }
+    // SAFETY: it is from a mouse
+    let buttons = unsafe { input.data.mouse.Anonymous.Anonymous.usButtonFlags };
+    let any = RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_RIGHT_BUTTON_DOWN | RI_MOUSE_MIDDLE_BUTTON_DOWN;
+    u32::from(buttons) & any != 0
+}
+
+unsafe extern "system" fn chip_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    unsafe {
         match m {
-            WM_PAINT => {
-                let mut ps = PAINTSTRUCT::default();
-                let dc = BeginPaint(h, &mut ps);
-                with(|a| {
-                    let cv = if is_chip {
-                        &mut a.chip_canvas
-                    } else {
-                        &mut a.setup_canvas
-                    };
-                    if let Some(cv) = cv {
-                        let all = cv.rect();
-                        blit(cv, dc, all);
-                    }
-                });
-                let _ = EndPaint(h, &ps);
+            WM_PAINT => paint_small(h, |a| &mut a.chip_canvas),
+            WM_LBUTTONUP => {
+                with(|a| a.chip_clicked(at(l)));
             }
-            WM_LBUTTONUP if is_chip => {
-                with(|a| match a.video.take() {
-                    Some(f) => {
-                        a.hide_chip();
-                        open_file(f);
-                    }
-                    None => a.edit_last(),
-                });
+            WM_RBUTTONUP => {
+                with(App::dismiss_chip);
             }
-            WM_RBUTTONUP if is_chip => {
-                with(|a| {
-                    a.hide_chip();
-                    a.last = None;
-                });
-            }
-            WM_MOUSEMOVE if is_chip => {
+            WM_MOUSEMOVE => {
                 // Stay while the pointer is on it
                 let _ = KillTimer(Some(h), TIMER);
                 let mut t = TRACKMOUSEEVENT {
@@ -1844,29 +2042,53 @@ unsafe extern "system" fn small_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> L
                     dwHoverTime: 0,
                 };
                 let _ = TrackMouseEvent(&mut t);
+                with(|a| a.chip_moved(Some(at(l))));
             }
-            WM_MOUSELEAVE if is_chip => {
-                SetTimer(Some(h), TIMER, 2500, None);
-            }
-            WM_TIMER if is_chip => {
+            WM_MOUSELEAVE => {
                 with(|a| {
-                    a.hide_chip();
-                    a.last = None;
+                    a.chip_moved(None);
+                    if a.face.is_some() {
+                        SetTimer(Some(h), TIMER, 2500, None);
+                    }
                 });
             }
+            WM_INPUT => {
+                if is_press(l) {
+                    with(App::clicked_somewhere);
+                }
+                return DefWindowProcW(h, m, w, l);
+            }
+            WM_TIMER => {
+                with(App::dismiss_chip);
+            }
+            WM_SETCURSOR => {
+                SetCursor(LoadCursorW(None, IDC_HAND).ok());
+                return LRESULT(1);
+            }
+            WM_ERASEBKGND => return LRESULT(1),
+            _ => return DefWindowProcW(h, m, w, l),
+        }
+        LRESULT(0)
+    }
+}
+
+/// The window for choosing a shortcut.
+unsafe extern "system" fn setup_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    unsafe {
+        match m {
+            WM_PAINT => paint_small(h, |a| &mut a.setup_canvas),
             // Windows only reports the release of PrtSc
-            WM_KEYUP | WM_SYSKEYUP if !is_chip && w.0 == PRINT_SCREEN as usize => {
+            WM_KEYUP | WM_SYSKEYUP if w.0 == PRINT_SCREEN as usize => {
                 with(|a| a.setup_key(PRINT_SCREEN));
             }
-            WM_KEYDOWN | WM_SYSKEYDOWN if !is_chip => {
+            WM_KEYDOWN | WM_SYSKEYDOWN => {
                 with(|a| a.setup_key(w.0 as u32));
             }
-            WM_ACTIVATE if !is_chip && w.0 & 0xffff == 0 => {
+            WM_ACTIVATE if w.0 & 0xffff == 0 => {
                 with(App::close_setup);
             }
             WM_SETCURSOR => {
-                let id = if is_chip { IDC_HAND } else { IDC_ARROW };
-                SetCursor(LoadCursorW(None, id).ok());
+                SetCursor(LoadCursorW(None, IDC_ARROW).ok());
                 return LRESULT(1);
             }
             WM_ERASEBKGND => return LRESULT(1),
@@ -1918,8 +2140,8 @@ fn create() -> Result<()> {
     let tool = WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
     let main = window(MAIN, Some(main_proc), WS_EX_TOOLWINDOW)?;
     let overlay = window(w!("FlintOverlay"), Some(overlay_proc), tool)?;
-    let chip = window(w!("FlintChip"), Some(small_proc), tool | WS_EX_NOACTIVATE)?;
-    let setup = window(w!("FlintSetup"), Some(small_proc), tool)?;
+    let chip = window(w!("FlintChip"), Some(chip_proc), tool | WS_EX_NOACTIVATE)?;
+    let setup = window(w!("FlintSetup"), Some(setup_proc), tool)?;
     let shelf_window = window(w!("FlintRecent"), Some(shelf_proc), tool)?;
     for h in [chip, setup, shelf_window] {
         let round = DWMWCP_ROUND;
@@ -1946,6 +2168,12 @@ fn create() -> Result<()> {
         recordings: 0,
         record_next: false,
         chip_canvas: None,
+        face: None,
+        chip_near: P::default(),
+        chip_copied: false,
+        saves: vec![],
+        asking: None,
+        dialogs: 0,
         setup_canvas: None,
         setup_note: String::new(),
         settings,
@@ -1985,7 +2213,7 @@ fn pump() {
 pub fn run() -> Result<()> {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        if setup::run() || update::run() || record::run() {
+        if setup::run() || update::run() || record::run() || save::run() {
             return Ok(());
         }
         if setup::has_arg("--bench") {

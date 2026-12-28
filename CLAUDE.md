@@ -32,6 +32,7 @@ Pure Rust on Win32, Direct2D and DirectWrite, no UI framework.
 | `app.rs` | tray, hotkey, windows, message handling, moving between stages |
 | `capture.rs` | copying the screen; monitors and windows on it |
 | `select.rs` | choosing an area on the frozen screen |
+| `chip.rs` | the little window after a capture |
 | `editor.rs` | editor state and input; `ui.rs` panels and repainting; `ring.rs` radial menu |
 | `model.rs`, `spline.rs`, `geom.rs` | annotations, curves, geometry, undo; no Windows calls |
 | `paint.rs`, `canvas.rs`, `icons.rs` | drawing |
@@ -43,12 +44,13 @@ Pure Rust on Win32, Direct2D and DirectWrite, no UI framework.
 | `snipping.rs` | the Windows setting that gives PrtSc to the Snipping Tool |
 | `lang.rs`, `lang/*.rs` | every text people see, one file per language |
 | `update.rs` | looking for and downloading a new version, in a second process |
-| `clip.rs`, `image.rs`, `settings.rs` | clipboard, PNG files; `FlintScreen.ini` next to the program |
+| `save.rs` | "Save as…": the save dialog, in a second process |
+| `clip.rs`, `image.rs`, `settings.rs` | clipboard, PNG and JPG files; `FlintScreen.ini` next to the program |
 
 ## Rules
 
 - Speed is the feature. Run `--bench` before and after touching capture, painting or the overlay.
-- `editor.rs`, `select.rs`, `shelf.rs`, `aim.rs` and `bar.rs` never touch a window: tests drive them with made-up input.
+- `editor.rs`, `select.rs`, `shelf.rs`, `chip.rs`, `aim.rs` and `bar.rs` never touch a window: tests drive them with made-up input.
 - No text for people outside `lang/`. The editor, panel and setup are handed their `Texts` (`tx`),
   there is no global language. `tests/lang.rs` checks that each language fits its places. Names
   in files (`Tool::id`) are never translated.
@@ -61,6 +63,8 @@ Pure Rust on Win32, Direct2D and DirectWrite, no UI framework.
   copy go into the Win+V history.
 - Nothing may wait for the disk between the shortcut and the clipboard. `recent.rs` writes later.
 - Only files named like ours are ever deleted from `recent`, and videos only when someone asks.
+- Only a process started with `--save-as` opens a file dialog: it loads whatever other programs added to
+  the shell, and that never leaves a process again.
 - The microphone is off at every start, and while it is on that can always be seen.
 - Only a process started with `--record` or `--rescue` may load Media Foundation. It is delay-loaded.
 - A recording must survive a crash: it is written in pieces to `recent/data/*.part.mp4`, and made an

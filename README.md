@@ -9,6 +9,7 @@ area, and it is on the clipboard before you let go of the mouse. Every edit afte
   framework underneath, about 1 MB in size and 30 MB of memory while it waits.
 - **Edits in place**: arrows, curves, shapes, highlighter, text, numbered steps, pixelation and
   crop. Hold the right button for a ring with all tools and styles.
+- **Save as** a PNG or JPG wherever you like. The one that can still be edited stays with the recent ones.
 - **Videos too**: press R after PrtSc to record an area, a window or a whole screen, with the sound of
   the computer and your microphone. Small MP4 files, copied and ready to paste when you stop. Recording
   runs in a separate process, so it costs screenshots nothing.

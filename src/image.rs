@@ -1,8 +1,10 @@
-//! Plain pixels, and reading and writing them as PNG.
+//! Plain pixels, reading them, and writing them as PNG or JPG.
 
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Imaging::*;
+use windows::Win32::System::Com::StructuredStorage::*;
 use windows::Win32::System::Com::*;
+use windows::Win32::System::Variant::VARIANT;
 use windows::core::*;
 
 /// Opaque BGRA pixels, top row first.
@@ -18,23 +20,57 @@ pub fn factory() -> Result<IWICImagingFactory> {
     unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }
 }
 
-fn bytes(px: &[u32]) -> &[u8] {
+pub fn bytes(px: &[u32]) -> &[u8] {
     // SAFETY: any u32 is four valid bytes
     unsafe { std::slice::from_raw_parts(px.as_ptr().cast(), px.len() * 4) }
 }
+pub fn bytes_mut(px: &mut [u32]) -> &mut [u8] {
+    // SAFETY: as above, and any four bytes are a valid u32
+    unsafe { std::slice::from_raw_parts_mut(px.as_mut_ptr().cast(), px.len() * 4) }
+}
 
-pub fn write_png(wic: &IWICImagingFactory, src: &IWICBitmapSource, path: &str) -> Result<()> {
+/// For a JPG: hardly any loss, and colors at full size, or colored text gets fringes.
+fn fine(options: &IPropertyBag2) -> Result<()> {
+    for (name, v) in [
+        (w!("ImageQuality"), VARIANT::from(0.92f32)),
+        (
+            w!("JpegYCrCbSubsampling"),
+            VARIANT::from(WICJpegYCrCbSubsampling444.0 as u8),
+        ),
+    ] {
+        let option = PROPBAG2 {
+            pstrName: PWSTR(name.0.cast_mut()),
+            ..Default::default()
+        };
+        unsafe { options.Write(1, &option, &v)? };
+    }
+    Ok(())
+}
+
+pub fn write(
+    wic: &IWICImagingFactory,
+    src: &IWICBitmapSource,
+    path: &str,
+    jpg: bool,
+) -> Result<()> {
     unsafe {
         let (mut w, mut h) = (0, 0);
         src.GetSize(&mut w, &mut h)?;
         let stream = wic.CreateStream()?;
         stream.InitializeFromFilename(&HSTRING::from(path), GENERIC_WRITE.0)?;
-        let enc = wic.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null())?;
+        let kind = match jpg {
+            true => &GUID_ContainerFormatJpeg,
+            false => &GUID_ContainerFormatPng,
+        };
+        let enc = wic.CreateEncoder(kind, std::ptr::null())?;
         enc.Initialize(&stream, WICBitmapEncoderNoCache)?;
-        let mut frame = None;
-        enc.CreateNewFrame(&mut frame, std::ptr::null_mut())?;
+        let (mut frame, mut options) = (None, None);
+        enc.CreateNewFrame(&mut frame, &mut options)?;
         let frame = frame.ok_or(E_FAIL)?;
-        frame.Initialize(None)?;
+        if let Some(o) = options.as_ref().filter(|_| jpg) {
+            fine(o)?;
+        }
+        frame.Initialize(options.as_ref())?;
         frame.SetSize(w, h)?;
         let mut format = GUID_WICPixelFormat24bppBGR;
         frame.SetPixelFormat(&mut format)?;
@@ -46,11 +82,11 @@ pub fn write_png(wic: &IWICImagingFactory, src: &IWICBitmapSource, path: &str) -
 }
 
 impl Image {
-    pub fn save(&self, wic: &IWICImagingFactory, path: &str) -> Result<()> {
+    pub fn save(&self, wic: &IWICImagingFactory, path: &str, jpg: bool) -> Result<()> {
         let (w, h) = (self.w as u32, self.h as u32);
         let format = &GUID_WICPixelFormat32bppBGR;
         let bmp = unsafe { wic.CreateBitmapFromMemory(w, h, format, w * 4, bytes(&self.px))? };
-        write_png(wic, &bmp.cast()?, path)
+        write(wic, &bmp.cast()?, path, jpg)
     }
 
     pub fn load(wic: &IWICImagingFactory, path: &str) -> Result<Image> {

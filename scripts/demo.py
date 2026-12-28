@@ -500,7 +500,7 @@ def play_picture(pid, say, _):
     say("Already on the clipboard")
     x, y, wide, high = until(lambda: (c := find(pid, "FlintChip"))[1] and c[2])
     hand.wait(0.8)
-    hand.to(x - X0 + wide - 40, y - Y0 + high // 2, 0.35)
+    hand.to(x - X0 + wide - 75, y - Y0 + high // 2, 0.35)
     say("Click to edit in place")
     hand.wait(0.1)
     hand.click()

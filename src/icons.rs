@@ -125,6 +125,7 @@ pub const EDIT: Icon = &[(
     S,
     0,
 )];
+pub const SAVE: Icon = &[("M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6", 0.0, S, 0)];
 pub const OPEN: Icon = &[("M10 5H5v14h14v-5M14 4h6v6M20 4l-9 9", 0.0, S, 0)];
 pub const FOLDER: Icon = &[("M3.5 19V5.5h6l2 2.5h9v11z", 0.0, S, 0)];
 pub const COLOR: Icon = &[(

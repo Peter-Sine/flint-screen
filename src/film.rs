@@ -735,7 +735,9 @@ fn pictures(
 fn save_thumb(i: Result<Image>, file: &Path, size: P) {
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     if let (Ok(i), Ok(wic)) = (i, image::factory()) {
-        let _ = i.shrink(size.x, size.y).save(&wic, &file.to_string_lossy());
+        let _ = i
+            .shrink(size.x, size.y)
+            .save(&wic, &file.to_string_lossy(), false);
     }
 }
 

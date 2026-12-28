@@ -90,6 +90,8 @@ pub struct Texts {
     pub copied: &'static str,
     pub not_copied: &'static str,
     pub clipboard_busy: &'static str,
+    /// On the little window, like "Copied".
+    pub saved_it: &'static str,
     /// The file.
     pub saved: One,
     /// The reason.
