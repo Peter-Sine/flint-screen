@@ -125,9 +125,9 @@ class Sheet:
         d.line((x - 5, 22, x + 5, 12), SOFT)
 
 
-DASH = (110, 66, 720, 460)
+DASH = (120, 66, 720, 460)
 CHAT = (690, 90, 370, 496)
-SHOT = (132, 116, 808, 508)  # what gets captured
+SHOT = (142, 116, 818, 508)  # what gets captured
 DAYS = [212, 231, 208, 226, 219, 188, 176, 224, 238, 229, 614, 402, 318, 291]
 
 
@@ -441,11 +441,11 @@ def play_video(pid, say, scene):
     say("R for video")
     keys(0x52)
     hand.wait(0.9)
-    hand.to(128, 112, 0.6, 0.08)
+    hand.to(138, 112, 0.6, 0.08)
     hand.wait(0.15)
     say("Drag an area")
     hand.button(2)
-    hand.to(812, 510, 0.8, -0.04)
+    hand.to(822, 510, 0.8, -0.04)
     hand.wait(0.12)
     hand.button(4)
     until(lambda: seen("FlintAim"))
@@ -490,11 +490,12 @@ def play_picture(pid, say, _):
     keys(0x11, 0x12, 0x7A)
     until(lambda: seen("FlintOverlay"))
     hand.wait(0.35)
-    hand.to(SHOT[0], SHOT[1], 0.6, 0.08)
+    hand.to(SHOT[2], SHOT[1], 0.6, 0.08)
     hand.wait(0.15)
     say("Drag an area")
     hand.button(2)
-    hand.to(SHOT[2], SHOT[3], 0.8, -0.04)
+    # Ending on the left leaves room for the whole little window
+    hand.to(SHOT[0], SHOT[3], 0.8, -0.04)
     hand.wait(0.12)
     hand.button(4)
     say("Already on the clipboard")
