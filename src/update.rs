@@ -20,7 +20,7 @@ use windows::Win32::System::Threading::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
-const RELEASES: &str = "https://github.com/PeterSinelnikov/flint-screen/releases/";
+const RELEASES: &str = "https://github.com/Peter-Sine/flint-screen/releases/";
 /// Message to the main window: the packed version is in `lParam`.
 pub const FOUND: u32 = WM_APP + 5;
 /// Folders in the temporary one start with this.

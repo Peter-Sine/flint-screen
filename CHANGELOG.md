@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.2
+
+- FlintScreen moved on GitHub, to github.com/Peter-Sine/flint-screen, and now looks for updates there.
+
 ## 0.6.1
 
 - The cross for choosing an area can now be seen on white windows too.

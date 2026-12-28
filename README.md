@@ -23,12 +23,12 @@ area, and it is on the clipboard before you let go of the mouse. Every edit afte
 
 ## Install
 
-Download [FlintScreen-Setup.exe](https://github.com/PeterSinelnikov/flint-screen/releases/latest/download/FlintScreen-Setup.exe)
+Download [FlintScreen-Setup.exe](https://github.com/Peter-Sine/flint-screen/releases/latest/download/FlintScreen-Setup.exe)
 and run it. It installs for your account only, without an administrator, and running a newer one
 updates it. Uninstall it from the list of installed apps in Windows.
 
 From version 0.4 on, GitHub builds the file from the code here, which
-`gh attestation verify FlintScreen-Setup.exe -R PeterSinelnikov/flint-screen` confirms. It is not
+`gh attestation verify FlintScreen-Setup.exe -R Peter-Sine/flint-screen` confirms. It is not
 signed, so Windows may warn that it doesn't know the publisher. To go on, choose "More info", then
 "Run anyway".
 

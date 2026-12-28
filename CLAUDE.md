@@ -73,6 +73,8 @@ Pure Rust on Win32, Direct2D and DirectWrite, no UI framework.
   release. Without `--apart` the feed is ignored, and must stay so.
 - Installed copies depend on `latest.txt` and the name `FlintScreen-Setup.exe` in every release, and
   on setup's `--update` and `--apart`. Changing any of them strands older versions.
+- Up to 0.6.1 it looks for updates at github.com/PeterSinelnikov/flint-screen, which GitHub forwards.
+  A repository with that name there would end that, and could hand those copies its own setup file.
 - Up to 0.2 the program was called Flint. Setup still finds and moves such an installation, which
   is why the window class is `FlintMain`.
 - `target/release` may still hold the user's `flint.ini` and `recent` from before the installer.

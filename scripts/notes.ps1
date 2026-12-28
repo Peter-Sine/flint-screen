@@ -13,6 +13,6 @@ $found.Groups[1].Value.Trim()
 
 **Install:** download `FlintScreen-Setup.exe` below and run it. It installs for your account only, without an administrator, and updates an older version. The file is not signed, so Windows may warn that it doesn't know the publisher; choose "More info", then "Run anyway".
 
-GitHub built this file from the public code. To check that: `gh attestation verify FlintScreen-Setup.exe -R PeterSinelnikov/flint-screen`
+GitHub built this file from the public code. To check that: `gh attestation verify FlintScreen-Setup.exe -R Peter-Sine/flint-screen`
 '@
 exit 0
