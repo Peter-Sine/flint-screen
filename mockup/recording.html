@@ -321,7 +321,7 @@ function paint(c,o,base,num){
   if(o.t=='pix'){const r=nr(o);if(r.w>1&&r.h>1){const k=8,[t,x]=[document.createElement('canvas')].map(q=>{q.width=Math.max(1,Math.ceil(r.w/k));q.height=Math.max(1,Math.ceil(r.h/k));return[q,q.getContext('2d')]})[0];x.imageSmoothingQuality='high';x.drawImage(base,r.x*D,r.y*D,r.w*D,r.h*D,0,0,t.width,t.height);c.imageSmoothingEnabled=false;c.drawImage(t,r.x,r.y,r.w,r.h)}}
   c.restore();
 }
-const nums=()=>{let n=0;return doc.o.map(o=>o.t=='step'?n=o.n??n+1:n)};
+const nums=()=>{let top=0;return doc.o.map(o=>{const n=o.t=='step'?o.n??top+1:top;top=Math.max(top,n);return n})};
 function paintAll(c){const n=nums();doc.o.forEach((o,i)=>{if(typing&&typing.i===i&&o.t=='text')return;paint(c,o,frozen,n[i])})}
 
 /* ---------- screen compositing ---------- */
@@ -455,7 +455,7 @@ function closePop(){$('pop').hidden=true;popFor='';$('style').setAttribute('aria
 function togglePop(){if(!$('pop').hidden||!PROPS[kind()])return closePop();$('pop').hidden=false;$('style').setAttribute('aria-expanded',true);fillPop();placePop()}
 $('pop').onclick=e=>{const b=e.target.closest('button');if(b)apply(b.dataset.k,b.dataset.v)};
 function duplicate(){const o=doc.o[sel];if(!o)return;const n=JSON.parse(JSON.stringify(o));shift(n,18,18);delete n.n;doc.o.push(n);picked=sel=doc.o.length-1;commit()}
-function remove(){if(sel<0)return;const[o]=doc.o.splice(sel,1),q=doc.o.slice(sel).find(q=>q.t=='step');if(o.n!=null&&q)q.n??=o.n;sel=picked=hover=-1;commit()}
+function remove(){if(sel<0)return;const top=Math.max(0,...nums().slice(0,sel)),[o]=doc.o.splice(sel,1),q=doc.o.slice(sel).find(q=>q.t=='step');if(o.n>top&&q)q.n??=o.n;sel=picked=hover=-1;commit()}
 
 /* ---------- the ring: hold right button, move, release. Or right-click, then click. ---------- */
 // Icon and label centre for each wedge, clockwise from the top, chosen so a 56px label stays inside its wedge

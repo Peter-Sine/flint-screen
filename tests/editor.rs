@@ -241,8 +241,8 @@ fn a_step_can_get_another_number() {
     // More of them go on counting
     click(&mut e, step_at(4));
     assert_eq!(numbers(&e), [5, 6, 7, 8, 9]);
-    renumber(&mut e, 2, "2");
-    assert_eq!(numbers(&e), [5, 6, 2, 3, 4]);
+    renumber(&mut e, 2, "20");
+    assert_eq!(numbers(&e), [5, 6, 20, 21, 22]);
     // Each is one undo step
     e.key(b'Z'.into(), CTRL, false);
     assert_eq!(numbers(&e), [5, 6, 7, 8, 9]);
@@ -252,6 +252,22 @@ fn a_step_can_get_another_number() {
     e.key(vk::ENTER, NONE, false);
     assert_eq!(numbers(&e), [1, 2, 3, 4, 5]);
     assert_eq!(e.doc.objs[0].geo, Geo::At(step_at(0)));
+}
+
+#[test]
+fn a_number_used_twice_leaves_the_others_alone() {
+    let mut e = steps(8);
+    renumber(&mut e, 4, "2");
+    assert_eq!(numbers(&e), [1, 2, 3, 4, 2, 5, 6, 7]);
+    // Also after the last one
+    renumber(&mut e, 7, "3");
+    click(&mut e, step_at(8));
+    assert_eq!(numbers(&e), [1, 2, 3, 4, 2, 5, 6, 3, 7]);
+    // And when it is deleted again
+    key(&mut e, 'V');
+    click(&mut e, step_at(4));
+    e.key(vk::DELETE, NONE, false);
+    assert_eq!(numbers(&e), [1, 2, 3, 4, 5, 6, 3, 7]);
 }
 
 #[test]

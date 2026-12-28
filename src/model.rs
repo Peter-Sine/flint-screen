@@ -416,20 +416,24 @@ impl Doc {
         out.objs.iter_mut().for_each(|o| o.shift(d));
         out
     }
-    /// The number on every step; everything else has that of the last step below it. A step counts
-    /// on from the one before unless it has its own.
+    /// The number on every step; everything else has the highest so far. A step is one more than
+    /// the highest before it unless it has a number of its own, so a number that is there twice
+    /// changes nothing for the steps after it.
     pub fn numbers(&self) -> impl Iterator<Item = u32> {
-        self.objs.iter().scan(0, |n, o| {
-            *n = match o.geo {
+        self.objs.iter().scan(0, |top: &mut u32, o| {
+            let n = match o.geo {
                 Geo::Numbered(_, own) => own,
-                _ => *n + u32::from(o.tool == Step),
+                _ => *top + u32::from(o.tool == Step),
             };
-            Some(*n)
+            *top = n.max(*top);
+            Some(n)
         })
     }
-    /// Take one away. The steps after a numbered one go on from its number.
+    /// Take one away. If the steps after it counted on from its number, the next one gets that.
     pub fn remove(&mut self, i: usize) {
+        let before = self.numbers().take(i).max().unwrap_or(0);
         if let Geo::Numbered(_, n) = self.objs.remove(i).geo
+            && n > before
             && let Some(o) = self.objs[i..].iter_mut().find(|o| o.tool == Step)
             && let Geo::At(q) = o.geo
         {
