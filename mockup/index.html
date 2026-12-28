@@ -262,7 +262,8 @@ function paint(c,o,base,num){
   if(o.t=='pix'){const r=nr(o);if(r.w>1&&r.h>1){const k=8,[t,x]=[document.createElement('canvas')].map(q=>{q.width=Math.max(1,Math.ceil(r.w/k));q.height=Math.max(1,Math.ceil(r.h/k));return[q,q.getContext('2d')]})[0];x.imageSmoothingQuality='high';x.drawImage(base,r.x*D,r.y*D,r.w*D,r.h*D,0,0,t.width,t.height);c.imageSmoothingEnabled=false;c.drawImage(t,r.x,r.y,r.w,r.h)}}
   c.restore();
 }
-function paintAll(c){let n=0;doc.o.forEach((o,i)=>{if(o.t=='step')n++;if(typing&&typing.i===i)return;paint(c,o,frozen,n)})}
+const nums=()=>{let n=0;return doc.o.map(o=>o.t=='step'?n=o.n??n+1:n)};
+function paintAll(c){const n=nums();doc.o.forEach((o,i)=>{if(typing&&typing.i===i&&o.t=='text')return;paint(c,o,frozen,n[i])})}
 
 /* ---------- screen compositing ---------- */
 const knob=(x,y,ghost)=>{g.beginPath();g.arc(x,y,ghost?4:5.5,0,7);g.fillStyle=ghost?'#ffffffb0':'#fff';g.fill();g.strokeStyle='#14211f';g.lineWidth=1.500;g.stroke()};
@@ -358,7 +359,7 @@ function place(){
 /* ---------- toolbar ---------- */
 const kind=()=>typing?'text':doc?.o[sel]?.k||tool, cur=()=>(typing?doc.o[typing.i]:doc?.o[sel])||st[tool];
 const ic=p=>`<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
-$('bar').innerHTML=`<div>${TOOLS.map(([id,k,n,p])=>`<button class="tool${PROPS[id].includes('v')?' more':''}" id="t-${id}" aria-label="${n}" title="${n} (${k})"><b>${ic(p)}</b><span>${k}</span></button>`).join('')}</div>
+$('bar').innerHTML=`<div>${TOOLS.map(([id,k,n,p])=>`<button class="tool${PROPS[id].includes('v')?' more':''}" id="t-${id}" aria-label="${n}" title="${n} (${k})${id=='step'?'. Double-click one to change its number':''}"><b>${ic(p)}</b><span>${k}</span></button>`).join('')}</div>
 <div>${COLORS.map(([n,c],i)=>`<button class="dot" id="col${i}" aria-label="${n}" title="${n} (${i+1})" style="--c:${c}"><i></i></button>`).join('')}</div>
 <div><button id="style" aria-label="Style" aria-expanded="false" title="Type, line, width and opacity"></button></div>
 <div><button class="ico" id="undo" aria-label="Undo" title="Undo (Ctrl+Z)">${ic('<path d="M8 5L4 9l4 4M4 9h10a5.500 5.500 0 010 11h-3"/>')}</button><button class="ico" id="redo" aria-label="Redo" title="Redo (Ctrl+Y)">${ic('<path d="M16 5l4 4-4 4M20 9H10a5.500 5.500 0 000 11h3"/>')}</button></div>
@@ -394,8 +395,8 @@ function placePop(){const e=$('pop'),b=$('bar'),q=$('style');if(e.hidden)return;
 function closePop(){$('pop').hidden=true;popFor='';$('style').setAttribute('aria-expanded',false)}
 function togglePop(){if(!$('pop').hidden||!PROPS[kind()])return closePop();$('pop').hidden=false;$('style').setAttribute('aria-expanded',true);fillPop();placePop()}
 $('pop').onclick=e=>{const b=e.target.closest('button');if(b)apply(b.dataset.k,b.dataset.v)};
-function duplicate(){const o=doc.o[sel];if(!o)return;const n=JSON.parse(JSON.stringify(o));shift(n,18,18);doc.o.push(n);picked=sel=doc.o.length-1;commit()}
-function remove(){if(sel<0)return;doc.o.splice(sel,1);sel=picked=hover=-1;commit()}
+function duplicate(){const o=doc.o[sel];if(!o)return;const n=JSON.parse(JSON.stringify(o));shift(n,18,18);delete n.n;doc.o.push(n);picked=sel=doc.o.length-1;commit()}
+function remove(){if(sel<0)return;const[o]=doc.o.splice(sel,1),q=doc.o.slice(sel).find(q=>q.t=='step');if(o.n!=null&&q)q.n??=o.n;sel=picked=hover=-1;commit()}
 
 /* ---------- the ring: hold right button, move, release. Or right-click, then click. ---------- */
 // Icon and label centre for each wedge, clockwise from the top, chosen so a 56px label stays inside its wedge
@@ -459,7 +460,13 @@ function type(i,p){
   e.onkeydown=v=>{v.stopPropagation();if(v.key=='Enter'||v.key=='Escape'){v.preventDefault();endType()}};e.onblur=v=>{if(!v.relatedTarget)endType()};
   stage.append(e);setTimeout(()=>e.focus(),0);draw()}
 
-function endType(){if(!typing)return;const{i,e}=typing;typing=null;const s=e.value.trim();e.onblur=null;e.remove();if(s)doc.o[i].s=s;else doc.o.splice(i,1);commit()}
+function renumber(i){
+  endType();const o=doc.o[i],e=document.createElement('input'),R=rad(o);e.id='type';e.inputMode='numeric';e.maxLength=3;e.setAttribute('aria-label','Number of the step');e.autocomplete='off';e.value=nums()[i];typing={i,e};sel=-1;
+  e.style.cssText=`left:${o.x-R}px;top:${o.y-R}px;width:${R*2}px;height:${R*2}px;border-radius:50%;text-align:center;font-size:${R*1.15}px;background:${o.c};color:${light(o.c)?'#14211f':'#fff'}`;
+  e.oninput=()=>{e.value=e.value.replace(/\D/g,'');if(e.value)o.n=+e.value;else delete o.n;draw()};
+  e.onkeydown=v=>{v.stopPropagation();if(v.key=='Enter'||v.key=='Escape'){v.preventDefault();endType()}};e.onblur=v=>{if(!v.relatedTarget)endType()};
+  stage.append(e);setTimeout(()=>{e.focus();e.select()},0);draw()}
+function endType(){if(!typing)return;const{i,e}=typing;typing=null;const s=e.value.trim();e.onblur=null;e.remove();if(doc.o[i].t=='step')return commit();if(s)doc.o[i].s=s;else doc.o.splice(i,1);commit()}
 
 /* ---------- pointer ---------- */
 const at=e=>{const r=cv.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
@@ -518,7 +525,7 @@ cv.onpointerup=e=>{
 cv.onpointerleave=()=>{if(hover>=0){hover=-1;draw()}};
 cv.onpointercancel=()=>{if(drag&&mode=='edit'){doc=JSON.parse(hist[hi]);sel=-1}drag=null;$('bar').classList.remove('busy');draw()};
 cv.ondblclick=e=>{if(mode!='edit'||tool=='crop')return;const o=doc.o[sel],n=o?.t=='path'?o.p.findIndex(q=>dist(q,at(e))<10):-1;if(n>0&&n<o.p.length-1){o.p.splice(n,1);return commit()}
-  const i=top(at(e));if(i>=0&&doc.o[i].t=='text')type(i)};
+  const i=top(at(e));if(i>=0&&doc.o[i].t=='text')type(i);if(i>=0&&doc.o[i].t=='step')renumber(i)};
 
 /* ---------- keyboard ---------- */
 addEventListener('keydown',e=>{

@@ -413,6 +413,10 @@ fn write(doc: &Doc, k: f32) -> String {
             Geo::Path(n) => n.iter().for_each(put),
             Geo::Box(a, b) => [a, b].into_iter().for_each(put),
             Geo::At(q) => put(q),
+            Geo::Numbered(q, n) => {
+                put(q);
+                let _ = write!(s, "|{n}");
+            }
             Geo::Text(q, t, size) => {
                 put(q);
                 put(size);
@@ -469,6 +473,7 @@ fn parse(text: &str, full: R) -> Option<(Doc, f32)> {
             (Tool::Arrow | Tool::Curve, [_, _, ..], None) => Geo::Path(pts),
             (Tool::Shape | Tool::Highlight | Tool::Pixelate, [a, b], None) => Geo::Box(*a, *b),
             (Tool::Step, [q], None) => Geo::At(*q),
+            (Tool::Step, [q], Some(n)) => Geo::Numbered(*q, n.parse().ok().filter(|n| *n <= MOST)?),
             (Tool::Text, [q, size], Some(t)) => {
                 let mut s = String::new();
                 let mut it = t.chars();
@@ -508,6 +513,7 @@ mod tests {
         );
         put(Tool::Pixelate, Geo::Box(p(5.0, 5.0), p(1.0, 1.0)));
         put(Tool::Step, Geo::At(p(7.0, 7.0)));
+        put(Tool::Step, Geo::Numbered(p(8.0, 7.0), 40));
         let words = "a|b \\n c\nsecond \\ line é".to_string();
         put(Tool::Text, Geo::Text(p(1.0, 2.0), words, p(30.0, 20.0)));
         Doc {

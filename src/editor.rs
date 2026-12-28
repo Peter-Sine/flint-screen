@@ -71,6 +71,8 @@ pub struct Typing {
     pub i: usize,
     /// Byte offset into the text.
     pub caret: usize,
+    /// For the number on a step: whether it is still selected, so that the first digit replaces it.
+    pub number: Option<bool>,
 }
 
 /// What the window around the editor has to do after an event.
@@ -334,6 +336,10 @@ impl Editor {
         if let Some(i) = self.sel {
             let mut o = self.doc.objs[i].clone();
             o.shift(p(18.0, 18.0) * self.k);
+            if let Geo::Numbered(q, _) = o.geo {
+                // The next step, not the same one again
+                o.geo = Geo::At(q);
+            }
             self.doc.objs.push(o);
             self.sel = Some(self.doc.objs.len() - 1);
             self.picked = self.sel;
@@ -342,7 +348,7 @@ impl Editor {
     }
     pub fn remove(&mut self) {
         if let Some(i) = self.sel {
-            self.doc.objs.remove(i);
+            self.doc.remove(i);
             self.deselect();
             self.commit();
         }
@@ -737,6 +743,10 @@ impl Editor {
                 self.start_typing(Some(i), q);
                 true
             }
+            Some(i) if self.doc.objs[i].tool == Tool::Step => {
+                self.start_number(i);
+                true
+            }
             _ => false,
         }
     }
@@ -828,7 +838,42 @@ impl Editor {
         self.sel = None;
         self.picked = None;
         self.hover = None;
-        self.typing = Some(Typing { i, caret });
+        self.typing = Some(Typing {
+            i,
+            caret,
+            number: None,
+        });
+    }
+    /// Give a step another number.
+    fn start_number(&mut self, i: usize) {
+        self.flush();
+        self.end_typing();
+        self.deselect();
+        self.typing = Some(Typing {
+            i,
+            caret: 0,
+            number: Some(true),
+        });
+    }
+    /// Another digit, or None to take the last one away. Without any it counts by itself again.
+    fn digit(&mut self, d: Option<u32>) {
+        let Some(t) = &mut self.typing else { return };
+        let (Some(selected), geo) = (t.number, &mut self.doc.objs[t.i].geo) else {
+            return;
+        };
+        let (at, old) = match *geo {
+            Geo::Numbered(q, n) => (q, (!selected).then_some(n)),
+            Geo::At(q) => (q, None),
+            _ => return,
+        };
+        let new = match d {
+            Some(d) => Some(old.unwrap_or(0) * 10 + d),
+            None => old.map(|n| n / 10).filter(|n| *n > 0),
+        };
+        if new.is_none_or(|n| n <= MOST) {
+            *geo = new.map_or(Geo::At(at), |n| Geo::Numbered(at, n));
+            t.number = Some(new.is_none());
+        }
     }
     pub fn end_typing(&mut self) {
         let Some(t) = self.typing.take() else { return };
@@ -855,6 +900,10 @@ impl Editor {
     }
     pub fn insert(&mut self, text: &str) {
         if let Some(t) = &self.typing {
+            if t.number.is_some() {
+                let digits = text.chars().filter_map(|c| c.to_digit(10));
+                return digits.for_each(|d| self.digit(Some(d)));
+            }
             let clean: String = text
                 .replace("\r\n", "\n")
                 .chars()
@@ -866,6 +915,13 @@ impl Editor {
     }
     fn typing_key(&mut self, key: u16, m: Mods) {
         let Some(t) = self.typing.clone() else { return };
+        if t.number.is_some() {
+            return match key {
+                vk::ENTER | vk::ESC => self.end_typing(),
+                vk::BACK | vk::DELETE => self.digit(None),
+                _ => {}
+            };
+        }
         let Geo::Text(_, s, _) = &self.doc.objs[t.i].geo else {
             return;
         };

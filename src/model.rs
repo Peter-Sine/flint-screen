@@ -168,12 +168,17 @@ impl Styles {
     }
 }
 
+/// The largest number that can be given to a step.
+pub const MOST: u32 = 999;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Geo {
     Path(Vec<P>),
     /// May have negative sizes while it is being dragged out.
     Box(P, P),
     At(P),
+    /// A step that doesn't just go on counting but has a number of its own.
+    Numbered(P, u32),
     /// Top left, words, and their measured size.
     Text(P, String, P),
 }
@@ -201,7 +206,7 @@ impl Obj {
         match &self.geo {
             Geo::Path(n) => R::around(&spline(n)),
             Geo::Box(a, b) => R::span(*a, *b),
-            Geo::At(q) => r(q.x, q.y, 0.0, 0.0).grow(self.radius(k)),
+            Geo::At(q) | Geo::Numbered(q, _) => r(q.x, q.y, 0.0, 0.0).grow(self.radius(k)),
             Geo::Text(q, _, size) => {
                 let b = r(q.x, q.y, size.x, size.y);
                 if self.style.fill == 0 {
@@ -245,7 +250,7 @@ impl Obj {
                 *a = *a + d;
                 *b = *b + d;
             }
-            Geo::At(q) | Geo::Text(q, ..) => *q = *q + d,
+            Geo::At(q) | Geo::Numbered(q, _) | Geo::Text(q, ..) => *q = *q + d,
         }
     }
     /// Main handles and, for paths, the small ones between them.
@@ -410,6 +415,26 @@ impl Doc {
         out.crop = out.crop.shift(d);
         out.objs.iter_mut().for_each(|o| o.shift(d));
         out
+    }
+    /// The number on every step; everything else has that of the last step below it. A step counts
+    /// on from the one before unless it has its own.
+    pub fn numbers(&self) -> impl Iterator<Item = u32> {
+        self.objs.iter().scan(0, |n, o| {
+            *n = match o.geo {
+                Geo::Numbered(_, own) => own,
+                _ => *n + u32::from(o.tool == Step),
+            };
+            Some(*n)
+        })
+    }
+    /// Take one away. The steps after a numbered one go on from its number.
+    pub fn remove(&mut self, i: usize) {
+        if let Geo::Numbered(_, n) = self.objs.remove(i).geo
+            && let Some(o) = self.objs[i..].iter_mut().find(|o| o.tool == Step)
+            && let Geo::At(q) = o.geo
+        {
+            o.geo = Geo::Numbered(q, n);
+        }
     }
 }
 

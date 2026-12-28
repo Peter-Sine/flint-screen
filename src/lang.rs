@@ -82,6 +82,7 @@ pub struct Texts {
     pub save: &'static str,
     pub done: &'static str,
     pub on_clipboard: &'static str,
+    pub tip_step: &'static str,
     pub tip_style: &'static str,
     pub tip_undo: &'static str,
     pub tip_redo: &'static str,

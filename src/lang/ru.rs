@@ -48,6 +48,7 @@ pub static TEXTS: Texts = Texts {
     save: "Сохранить как…",
     done: "Готово",
     on_clipboard: "В буфере обмена",
+    tip_step: "Номер (N). Двойной щелчок по нему меняет число",
     tip_style: "Вид, линия, толщина и плотность",
     tip_undo: "Отменить (Ctrl+Z)",
     tip_redo: "Повторить (Ctrl+Y)",

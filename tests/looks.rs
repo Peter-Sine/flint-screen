@@ -147,6 +147,45 @@ fn text_boxes() {
     shot(&e, "9-text-typing");
 }
 
+/// Steps with numbers of one to three digits, one of them being changed.
+#[test]
+fn step_numbers() {
+    for (k, name) in [(1.0, "11-steps"), (2.0, "12-steps-200")] {
+        let mut e = scaled(k);
+        key(&mut e, 'N');
+        for (row, width) in [3.0, 7.0, 11.0, 18.0].into_iter().enumerate() {
+            e.styles.get_mut(Tool::Step).width = width;
+            e.styles.get_mut(Tool::Step).color = COLORS[row];
+            for i in 0..6 {
+                click(
+                    &mut e,
+                    p(170.0 + 110.0 * i as f32, 200.0 + 105.0 * row as f32),
+                );
+            }
+        }
+        for (i, n) in [
+            (1, "10"),
+            (2, "128"),
+            (7, "10"),
+            (8, "128"),
+            (14, "128"),
+            (20, "128"),
+        ] {
+            let at = p(
+                170.0 + 110.0 * (i % 6) as f32,
+                200.0 + 105.0 * (i / 6) as f32,
+            );
+            e.end_typing();
+            assert!(e.double(at), "{i} at {k}");
+            write(&mut e, n);
+        }
+        shot(&e, name);
+        e.end_typing();
+        assert!(e.double(p(170.0 + 220.0, 305.0)));
+        shot(&e, &format!("{name}-selected"));
+    }
+}
+
 /// The picture in the README.
 #[test]
 fn readme() {

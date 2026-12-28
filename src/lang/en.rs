@@ -35,6 +35,7 @@ pub static TEXTS: Texts = Texts {
     save: "Save as…",
     done: "Copy and close",
     on_clipboard: "On the clipboard",
+    tip_step: "Step (N). Double-click one to change its number",
     tip_style: "Type, line, width and opacity",
     tip_undo: "Undo (Ctrl+Z)",
     tip_redo: "Redo (Ctrl+Y)",

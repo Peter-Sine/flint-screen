@@ -213,6 +213,105 @@ fn crop_reaches_beyond_the_first_selection() {
     assert!(e.tool == Tool::Arrow && !e.asks.close);
 }
 
+fn steps(n: usize) -> Editor {
+    let mut e = editor();
+    key(&mut e, 'N');
+    (0..n).for_each(|i| click(&mut e, step_at(i)));
+    e
+}
+fn step_at(i: usize) -> P {
+    p(200.0 + 60.0 * i as f32, 300.0)
+}
+fn numbers(e: &Editor) -> Vec<u32> {
+    e.doc.numbers().collect()
+}
+fn renumber(e: &mut Editor, i: usize, s: &str) {
+    assert!(e.double(step_at(i)));
+    write(e, s);
+    e.key(vk::ENTER, NONE, false);
+}
+
+#[test]
+fn a_step_can_get_another_number() {
+    let mut e = steps(4);
+    assert_eq!(numbers(&e), [1, 2, 3, 4]);
+    renumber(&mut e, 0, "5");
+    assert_eq!(numbers(&e), [5, 6, 7, 8]);
+    assert!(e.asks.copy);
+    // More of them go on counting
+    click(&mut e, step_at(4));
+    assert_eq!(numbers(&e), [5, 6, 7, 8, 9]);
+    renumber(&mut e, 2, "2");
+    assert_eq!(numbers(&e), [5, 6, 2, 3, 4]);
+    // Each is one undo step
+    e.key(b'Z'.into(), CTRL, false);
+    assert_eq!(numbers(&e), [5, 6, 7, 8, 9]);
+    // Without a number it counts by itself again
+    assert!(e.double(step_at(0)));
+    e.key(vk::BACK, NONE, false);
+    e.key(vk::ENTER, NONE, false);
+    assert_eq!(numbers(&e), [1, 2, 3, 4, 5]);
+    assert_eq!(e.doc.objs[0].geo, Geo::At(step_at(0)));
+}
+
+#[test]
+fn only_digits_and_not_too_many() {
+    let mut e = steps(2);
+    renumber(&mut e, 0, "a1 2-3x4");
+    assert_eq!(numbers(&e), [123, 124]);
+    renumber(&mut e, 0, "0");
+    assert_eq!(numbers(&e), [0, 1]);
+    // The first digit replaces, Backspace takes one away
+    assert!(e.double(step_at(0)));
+    write(&mut e, "47");
+    assert_eq!(numbers(&e), [47, 48]);
+    e.key(vk::BACK, NONE, false);
+    assert_eq!(numbers(&e), [4, 5]);
+    e.insert("Ticket 21");
+    assert_eq!(numbers(&e), [421, 422]);
+}
+
+#[test]
+fn looking_at_a_number_changes_nothing() {
+    let mut e = steps(3);
+    let before = e.doc.clone();
+    e.asks = Asks::default();
+    for end in [vk::ENTER, vk::ESC] {
+        assert!(e.double(step_at(1)));
+        e.key(end, NONE, false);
+        assert!(e.typing.is_none());
+    }
+    assert_eq!(e.doc, before);
+    assert!(!e.asks.copy && !e.asks.close);
+}
+
+#[test]
+fn a_number_is_handed_on_but_not_doubled() {
+    let mut e = steps(4);
+    renumber(&mut e, 1, "7");
+    assert_eq!(numbers(&e), [1, 7, 8, 9]);
+    // The ones after a deleted step stay what they were meant to be
+    key(&mut e, 'V');
+    click(&mut e, step_at(1));
+    e.key(vk::DELETE, NONE, false);
+    assert_eq!(numbers(&e), [1, 7, 8]);
+    click(&mut e, step_at(2));
+    e.key(b'D'.into(), CTRL, false);
+    assert_eq!(numbers(&e), [1, 7, 8, 9]);
+    // Moving one keeps its number
+    drag(&mut e, &[step_at(2), p(400.0, 400.0)], NONE);
+    assert_eq!(numbers(&e), [1, 7, 8, 9]);
+}
+
+#[test]
+fn placing_goes_on_right_after_typing_a_number() {
+    let mut e = steps(1);
+    assert!(e.double(step_at(0)));
+    write(&mut e, "5");
+    click(&mut e, step_at(1));
+    assert_eq!(numbers(&e), [5, 6]);
+}
+
 #[test]
 fn only_what_changed_is_repainted_and_nothing_is_missed() {
     for k in [1.0, 1.5] {
@@ -265,6 +364,24 @@ fn only_what_changed_is_repainted_and_nothing_is_missed() {
             e.wheel(360.0, NONE);
             step(&mut e, "wheel");
         }
+        for at in [p(560.0, 200.0), p(640.0, 200.0), p(720.0, 200.0)] {
+            key(&mut e, 'N');
+            click(&mut e, at);
+            step(&mut e, "a step");
+        }
+        assert!(e.double(p(560.0, 200.0)));
+        step(&mut e, "number selected");
+        for c in ["1", "2", "8"] {
+            write(&mut e, c);
+            step(&mut e, "a digit, and all steps after it");
+        }
+        e.key(vk::BACK, NONE, false);
+        step(&mut e, "a digit less");
+        e.wheel(360.0, NONE);
+        step(&mut e, "larger with its number selected");
+        e.key(vk::ENTER, NONE, false);
+        step(&mut e, "number done");
+        key(&mut e, 'V');
         e.down(p(600.0, 300.0), true, NONE);
         step(&mut e, "ring");
         e.moved(p(740.0, 300.0), NONE);
@@ -311,7 +428,7 @@ fn random_input_never_panics() {
             5 | 6 => e.up(q, rnd(5) == 0),
             7 => e.wheel(rnd(500) as f32 - 250.0, m),
             8 => e.key(keys[rnd(keys.len() as u32) as usize].into(), m, rnd(3) == 0),
-            9 => e.char(['a', '[', ' ', 'é', '}'][rnd(5) as usize]),
+            9 => e.char(['a', '[', ' ', 'é', '}', '0', '7'][rnd(7) as usize]),
             10 if rnd(20) == 0 => e.cancel(),
             10 => e.key_up(b'Q'.into()),
             _ => {

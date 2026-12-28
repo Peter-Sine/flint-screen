@@ -235,6 +235,7 @@ impl Editor {
         let at = all.into_iter().find(|q| q.0 == b)?.1;
         let (kind, tx) = (self.kind(), self.tx);
         let s = match b {
+            Btn::Tool(Tool::Step) => tx.tip_step.into(),
             Btn::Tool(t) => format!("{} ({})", tx.tool(t), t.key()),
             Btn::Color(i) => format!("{} ({})", tx.colors[i], i + 1),
             Btn::Style => tx.tip_style.into(),
@@ -319,12 +320,10 @@ impl Editor {
             };
             add(q, &());
         }
-        let typing = self.typing.as_ref().map(|t| (t.i, t.caret));
-        let mut step = 0;
-        for (i, o) in self.doc.objs.iter().enumerate() {
-            step += usize::from(o.tool == Tool::Step);
+        let typing = self.typing.as_ref().map(|t| (t.i, t.caret, t.number));
+        for (i, (o, step)) in self.doc.objs.iter().zip(self.doc.numbers()).enumerate() {
             let caret = typing.filter(|t| t.0 == i);
-            let area = if caret.is_some() {
+            let area = if caret.is_some_and(|t| t.2.is_none()) {
                 self.field(o)
             } else {
                 o.painted(k)
@@ -369,7 +368,8 @@ impl Editor {
         let cropping = self.tool == Tool::Crop;
         paint::backdrop(cv, &self.frame, area, crop, if cropping { 141 } else { 87 });
         cv.draw(area, |cv| {
-            let skip = self.typing.as_ref().map(|t| t.i);
+            let text = self.typing.as_ref().filter(|t| t.number.is_none());
+            let skip = text.map(|t| t.i);
             cv.clip(crop, |cv| {
                 paint::objects(cv, &self.frame, &self.doc, skip, k);
             });
@@ -464,6 +464,9 @@ impl Editor {
     fn paint_typing(&self, cv: &Canvas) {
         let Some(t) = &self.typing else { return };
         let (k, o) = (self.k, &self.doc.objs[t.i]);
+        if let Some(selected) = t.number {
+            return self.paint_number(cv, t.i, selected);
+        }
         let Geo::Text(at, s, _) = &o.geo else {
             return;
         };
@@ -480,6 +483,28 @@ impl Editor {
         let row = before.matches('\n').count() as f32;
         let x = at.x + self.gfx.measure(&before[line..], o.font(k), true).x;
         cv.fill(r(x, at.y + row * one, (1.5 * k).round(), one), ink, 1.0);
+    }
+
+    /// A step whose number is being changed: a ring around it, and the number is selected or has a
+    /// caret behind it.
+    fn paint_number(&self, cv: &Canvas, i: usize, selected: bool) {
+        let (k, o) = (self.k, &self.doc.objs[i]);
+        let (b, rad) = (o.bounds(k), o.radius(k));
+        cv.circle(b.center(), rad + 3.5 * k, 2.0 * k, INK, 1.0);
+        let s = self.doc.numbers().nth(i).unwrap_or(0).to_string();
+        let size = self.gfx.measure(&s, paint::step_font(&s, rad), true);
+        let field = r(0.0, 0.0, size.x, size.y).shift(b.center() - size * 0.5);
+        let ink = paint::on(o.style.color);
+        if selected {
+            cv.round(field.grow(k), 2.0 * k, ink, 0.3);
+        } else {
+            let y = field.center().y - rad * 0.55;
+            cv.fill(
+                r(field.right() + k, y, (1.5 * k).round(), rad * 1.1),
+                ink,
+                1.0,
+            );
+        }
     }
 
     fn paint_tag(&self, cv: &Canvas) {

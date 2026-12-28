@@ -68,6 +68,9 @@
 - **Deleting** a recent screenshot asks nothing but can be undone, also after closing the panel.
   The last 20 deleted ones wait in `recent\deleted` and are gone when FlintScreen exits.
 - **Size** of text and steps is shown as letters, badges and real pixels, never as a line width.
+- **Steps** count by themselves. A double-click on one gives it another number, and the ones after it go on
+  from there; without a number it counts by itself again. There is no field for where to start, and no
+  letters or 1.1.
 - **Annotations stay editable** in recent screenshots. For that the original is kept next to the
   finished picture, including what was pixelated.
 - **Recording** (2026-12-26): for the cases of every day, so that nobody needs Snipping Tool for short

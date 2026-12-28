@@ -57,6 +57,7 @@ newer setup file once.
 | A S R H T N B C | arrow, curve, shape, highlight, text, step, pixelate, crop |
 | Right button | ring with tools, or styles on an annotation |
 | Scroll, Shift+scroll | size, opacity |
+| Double-click | change a text, or the number of a step |
 | Ctrl+Z, Ctrl+Y | undo, redo |
 | Ctrl+S | save as a file |
 | Enter | copy and close |

@@ -47,11 +47,7 @@ fn shade(out: &mut [u32], src: &[u32], keep: u32) {
 }
 
 pub fn objects(cv: &mut Canvas, frame: &Frame, doc: &Doc, skip: Option<usize>, k: f32) {
-    let mut step = 0;
-    for (i, o) in doc.objs.iter().enumerate() {
-        if o.tool == Tool::Step {
-            step += 1;
-        }
+    for (i, (o, step)) in doc.objs.iter().zip(doc.numbers()).enumerate() {
         if Some(i) != skip && cv.shows(o.painted(k)) {
             object(cv, frame, o, step, k);
         }
@@ -59,11 +55,11 @@ pub fn objects(cv: &mut Canvas, frame: &Frame, doc: &Doc, skip: Option<usize>, k
 }
 
 /// Black or white, whichever reads on `c`.
-fn on(c: u32) -> u32 {
+pub fn on(c: u32) -> u32 {
     if c == YELLOW { INK } else { 0xffffff }
 }
 
-pub fn object(cv: &mut Canvas, frame: &Frame, o: &Obj, step: usize, k: f32) {
+pub fn object(cv: &mut Canvas, frame: &Frame, o: &Obj, step: u32, k: f32) {
     let (st, c, w) = (o.style, o.style.color, o.px(k));
     let area = o.painted(k);
     match (&o.geo, o.tool) {
@@ -108,17 +104,22 @@ pub fn object(cv: &mut Canvas, frame: &Frame, o: &Obj, step: usize, k: f32) {
         }
         (Geo::Box(a, b), Tool::Highlight) => highlight(cv, R::span(*a, *b), c, st.opacity),
         (Geo::Box(a, b), _) => pixelate(cv, frame, R::span(*a, *b), k),
-        (Geo::At(q), _) => cv.group(area, st.opacity, |cv| {
+        (Geo::At(q) | Geo::Numbered(q, _), _) => cv.group(area, st.opacity, |cv| {
             let rad = o.radius(k);
             for (dy, c, a) in shadowed(c, k) {
                 cv.dot(*q + p(0.0, dy), rad, c, a);
             }
             cv.circle(*q, rad, 2.0 * k, 0xffffff, 1.0);
             let s = step.to_string();
-            cv.label(&s, *q, (rad * 1.15).round(), true, Align::Center, on(c));
+            cv.label(&s, *q, step_font(&s, rad), true, Align::Center, on(c));
         }),
         (Geo::Text(q, s, _), _) => cv.group(area, st.opacity, |cv| words(cv, s, *q, o, k)),
     }
+}
+
+/// Three digits only fit when they are smaller.
+pub fn step_font(number: &str, radius: f32) -> f32 {
+    (radius * if number.len() > 2 { 0.9 } else { 1.15 }).round()
 }
 
 /// The passes that draw a soft shadow and then the thing itself: offset, color, strength.
